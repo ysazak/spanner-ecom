@@ -1,0 +1,276 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TheLook search lab</title>
+<style>
+:root {
+  --bg: #f5f6f4; --panel: #fff; --ink: #1d2521; --soft: #5b6760; --line: #d9ded9;
+  --accent: #0f5c4a; --on-accent: #fff; --err: #a3281e;
+  --text: #8a5a00; --vector: #5a3fb0; --graph: #0f6d56; --table: #55625c;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #141816; --panel: #1c221f; --ink: #e6ebe7; --soft: #9ca9a2; --line: #333c37;
+    --accent: #6cc7ac; --on-accent: #10201a; --err: #ff9a8f;
+    --text: #e0ae55; --vector: #b3a0f5; --graph: #6cc7ac; --table: #a3afa8;
+  }
+}
+* { box-sizing: border-box; accent-color: var(--accent); }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 15px/1.45 system-ui, sans-serif; }
+header, main { max-width: 1500px; margin: 0 auto; padding: 0 20px; }
+header { padding-top: 18px; }
+h1 { font-size: 19px; margin: 0 0 12px; }
+h2 { font-size: 15px; margin: 0; }
+input, select, button { font: inherit; color: inherit; }
+input[type=text], input[type=number], select {
+  background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 7px 9px; }
+button { cursor: pointer; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 7px 12px; }
+button:disabled { opacity: .5; cursor: default; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 600; }
+.searchrow { display: flex; gap: 8px; }
+.searchrow input { flex: 1; min-width: 0; font-size: 17px; padding: 10px 12px; }
+.modes { display: flex; flex-wrap: wrap; margin: 12px 0 10px; border: 0; padding: 0; gap: 6px; }
+.modes label { border: 1px solid var(--line); background: var(--panel); border-radius: 6px; padding: 7px 14px; cursor: pointer; }
+.modes input { position: absolute; opacity: 0; }
+.modes label:has(:checked) { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); font-weight: 600; }
+.modes label:has(:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
+.options { display: flex; flex-wrap: wrap; gap: 8px 18px; align-items: center; color: var(--soft); font-size: 14px; }
+.options label { display: inline-flex; gap: 6px; align-items: center; }
+.options input[type=number] { width: 92px; }
+.off { opacity: .45; }
+main { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 18px; margin-top: 16px; padding-bottom: 40px; align-items: start; }
+@media (max-width: 1000px) { main { grid-template-columns: minmax(0, 1fr); } }
+.panel { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; }
+.head { display: flex; flex-wrap: wrap; gap: 8px; justify-content: space-between; align-items: center; padding: 11px 14px; border-bottom: 1px solid var(--line); min-height: 52px; }
+.note { padding: 14px; color: var(--soft); margin: 0; }
+.err { color: var(--err); }
+ol { list-style: none; margin: 0; padding: 0; }
+.hit { display: grid; grid-template-columns: 26px minmax(0, 1fr) auto; gap: 2px 8px; padding: 11px 14px; border-bottom: 1px solid var(--line); }
+.hit:last-child { border: 0; }
+.hit .n { color: var(--soft); font-variant-numeric: tabular-nums; }
+.hit .name { font-weight: 600; overflow-wrap: anywhere; }
+.hit .price { font-variant-numeric: tabular-nums; }
+.hit .sub, .hit .why { grid-column: 2 / -1; font-size: 13px; color: var(--soft); }
+.why { display: flex; flex-wrap: wrap; gap: 2px 12px; align-items: baseline; }
+.why button { padding: 0; border: 0; background: none; text-decoration: underline; text-underline-offset: 2px; }
+.c-text { color: var(--text); } .c-vector { color: var(--vector); } .c-graph { color: var(--graph); } .c-table { color: var(--table); }
+.tabs { display: flex; gap: 4px; }
+.tabs button { border-color: transparent; background: none; padding: 5px 10px; }
+.tabs button[aria-selected=true] { border-color: var(--line); background: var(--bg); font-weight: 600; }
+.stats { display: flex; flex-wrap: wrap; gap: 8px 26px; padding: 12px 14px; border-bottom: 1px solid var(--line); margin: 0; }
+.stats div { display: flex; flex-direction: column-reverse; }
+.stats dt { font-size: 12.5px; color: var(--soft); } .stats dd { margin: 0; font-weight: 600; font-variant-numeric: tabular-nums; }
+.tools { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; padding: 10px 14px; font-size: 13.5px; color: var(--soft); }
+.tools label { display: inline-flex; gap: 6px; align-items: center; }
+.explain { margin: 0 14px 12px; padding: 12px; background: var(--bg); border-radius: 6px; white-space: pre-wrap; }
+.scroll { overflow-x: auto; }
+table { border-collapse: collapse; width: 100%; font-size: 13px; }
+th, td { text-align: left; padding: 5px 10px; border-top: 1px solid var(--line); vertical-align: top; }
+th { color: var(--soft); font-weight: 500; white-space: nowrap; }
+td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+td.op { min-width: 260px; }
+h3 { font-size: 14px; margin: 18px 14px 8px; }
+#reads td:first-child { overflow-wrap: anywhere; }
+td.op small { color: var(--soft); }
+td.op .cond { display: block; font: 12px/1.4 ui-monospace, monospace; color: var(--soft); overflow-wrap: anywhere; }
+.bar { width: 60px; height: 8px; margin-top: 6px; background: var(--bg); border-radius: 2px; }
+.bar i { display: block; height: 100%; background: var(--accent); border-radius: 2px; }
+pre { margin: 0; padding: 14px; overflow-x: auto; font: 13px/1.5 ui-monospace, monospace; }
+[hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<header>
+  <h1>TheLook search lab</h1>
+  <form id="form">
+    <div class="searchrow">
+      <input type="text" id="q" aria-label="What are you looking for?" value="warm red winter coat for women" maxlength="500">
+      <button class="primary" id="go">Search</button>
+    </div>
+    <fieldset class="modes" aria-label="Search mode">
+      <label><input type="radio" name="mode" value="text">Text</label>
+      <label><input type="radio" name="mode" value="vector">Vector</label>
+      <label><input type="radio" name="mode" value="hybrid">Hybrid</label>
+      <label><input type="radio" name="mode" value="graph" checked>Hybrid + graph</label>
+    </fieldset>
+    <div class="options">
+      <label data-for="graph">Shopper ID <input type="number" id="user" min="1" value="132"></label>
+      <label data-for="graph">Graph weight <input type="range" id="weight" min="0" max="3" step="0.25" value="1"><output id="weightOut">1</output></label>
+      <label>Department <select id="department"><option value="">Any</option><option>Women</option><option>Men</option></select></label>
+      <label>Max price $ <input type="number" id="max_price" min="0" step="any"></label>
+      <label><input type="checkbox" id="in_stock" checked>In stock only</label>
+      <label data-for="vector hybrid graph"><input type="checkbox" id="exact">Exact vector search (no index)</label>
+      <label id="claudeBox"><input type="checkbox" id="claude">Claude reads my question</label>
+      <select id="model" aria-label="Claude model"></select>
+      <span id="claudeOff" hidden>Set ANTHROPIC_API_KEY and restart to use Claude.</span>
+    </div>
+  </form>
+</header>
+<main>
+  <section class="panel" aria-live="polite">
+    <div class="head"><h2 id="title">Results</h2><button id="back" hidden>Back to results</button></div>
+    <p class="note" id="intent" hidden></p>
+    <p class="note" id="message">Type a search and press Search.</p>
+    <ol id="hits"></ol>
+  </section>
+  <section class="panel">
+    <div class="head">
+      <h2>What Spanner did</h2>
+      <div class="tabs" role="tablist">
+        <button role="tab" id="tabPlan" aria-selected="true" aria-controls="planView">Execution plan</button>
+        <button role="tab" id="tabSql" aria-selected="false" aria-controls="sqlView">SQL</button>
+      </div>
+    </div>
+    <dl class="stats" id="stats" hidden></dl>
+    <p class="note" id="planEmpty">The plan appears here after a search.</p>
+    <div id="planView" role="tabpanel" hidden>
+      <div class="tools">
+        <label><input type="checkbox" id="all">Show all steps</label>
+        <span>Reads from: <span class="c-text">text index</span>, <span class="c-vector">vector index</span>, <span class="c-graph">graph links</span>, <span class="c-table">other tables</span></span>
+        <button id="explain">Explain with Claude</button>
+      </div>
+      <div class="explain" id="explainOut" hidden></div>
+      <div class="scroll"><table>
+        <thead><tr><th>Data reads, slowest first</th><th class="num">Rows</th><th class="num">Runs</th><th class="num">Time</th></tr></thead>
+        <tbody id="reads"></tbody>
+      </table></div>
+      <h3>Steps</h3>
+      <div class="scroll"><table>
+        <thead><tr><th>Step</th><th class="num">Rows</th><th class="num">Runs</th><th class="num">Time</th><th>Share</th></tr></thead>
+        <tbody id="planRows"></tbody>
+      </table></div>
+      <p class="note">Data flows from the inner steps up to the first line. Time includes the steps below it. Data reads can run at the same time, so together they can take longer than the whole query.</p>
+    </div>
+    <div id="sqlView" role="tabpanel" hidden>
+      <div class="tools"><button id="copy">Copy SQL</button></div>
+      <pre id="sql"></pre><pre id="params"></pre>
+    </div>
+  </section>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+const num = n => n == null ? "" : Number(n).toLocaleString("en-US");
+let current = null, lastSearch = null, ticket = 0;
+
+async function post(url, body) {
+  let r;
+  try { r = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }); }
+  catch { throw new Error("The app is not reachable. Is it still running?"); }
+  const data = await r.json().catch(() => ({ error: `Server error (${r.status}). See the terminal.` }));
+  if (!r.ok) throw new Error(data.error || `Server error (${r.status}). See the terminal.`);
+  return data;
+}
+function say(text, isError) { $("message").textContent = text; $("message").hidden = !text; $("message").classList.toggle("err", !!isError); }
+const mode = () => document.querySelector("[name=mode]:checked").value;
+function syncOptions() {
+  document.querySelectorAll("[data-for]").forEach(l => {
+    const on = l.dataset.for.split(" ").includes(mode());
+    l.classList.toggle("off", !on); l.querySelector("input").disabled = !on;
+  });
+  $("weightOut").textContent = $("weight").value;
+}
+
+function hit(r, i, related) {
+  const li = el("li", "hit");
+  li.append(el("span", "n", i + 1), el("span", "name", r.Name || "(no name)"), el("span", "price", "$" + Number(r.Price).toFixed(2)));
+  li.append(el("div", "sub", [r.Brand, r.Category, r.Stock != null && r.Stock + " in stock"].filter(Boolean).join(" · ")));
+  const why = el("div", "why");
+  if (related) why.append(el("span", "c-graph", `${r.SharedShoppers} shared shopper${r.SharedShoppers == 1 ? "" : "s"}`));
+  else {
+    if (r.TextPos) why.append(el("span", "c-text", `Text #${r.TextPos}`));
+    if (r.VectorPos) why.append(el("span", "c-vector", `Vector #${r.VectorPos}`));
+    if (+r.BrandItems) why.append(el("span", "c-graph", "Ordered this brand"));
+    if (+r.CategoryItems) why.append(el("span", "c-graph", "Ordered this category"));
+    if (+r.Buyers) why.append(el("span", "c-graph", `${r.Buyers} buyer${r.Buyers == 1 ? "" : "s"}`));
+    why.append(el("span", "", `Score ${Number(r.Score).toFixed(4)}`));
+  }
+  const b = el("button", "", "Also ordered"); b.type = "button";
+  b.setAttribute("aria-label", "Also ordered by shoppers of " + r.Name);
+  b.onclick = () => alsoOrdered(r); why.append(b); li.append(why);
+  return li;
+}
+function planRows() {
+  const body = $("planRows"); body.replaceChildren();
+  $("reads").replaceChildren(...(current?.reads || []).map(r => {
+    const tr = el("tr"), name = el("td"); name.append(el("strong", "c-" + r.kind, r.target));
+    tr.append(name, el("td", "num", num(r.rows)), el("td", "num", num(r.runs)), el("td", "num", r.ms + " ms")); return tr;
+  }));
+  if (!current?.plan) return;
+  const total = current.plan.ms || Math.max(...current.plan.children.map(c => c.ms || 0), 0.01);
+  (function walk(n, depth) {
+    if (n.main || $("all").checked) {
+      const tr = el("tr"), op = el("td", "op"); op.style.paddingLeft = 10 + depth * 13 + "px";
+      if (n.link) op.append(el("small", "", n.link + ": "));
+      op.append(el("span", "", n.name));
+      if (n.target) op.append(" ", el("strong", "c-" + n.kind, n.target));
+      if (n.detail) op.append(" ", el("small", "", n.detail));
+      n.conditions.forEach(c => op.append(el("span", "cond", c)));
+      const share = el("td"), bar = el("div", "bar"), fill = el("i");
+      if (n.ms != null) { fill.style.width = Math.min(100, n.ms / total * 100) + "%"; bar.append(fill); share.append(bar); }
+      tr.append(op, el("td", "num", num(n.rows)), el("td", "num", num(n.runs)), el("td", "num", n.ms == null ? "" : n.ms + " ms"), share);
+      body.append(tr); depth++;
+    }
+    n.children.forEach(c => walk(c, depth));
+  })(current.plan, 0);
+}
+function show(data, title, related) {
+  current = data;
+  $("title").textContent = title; $("back").hidden = !related;
+  $("hits").replaceChildren(...data.rows.map((r, i) => hit(r, i, related)));
+  say(data.rows.length ? "" : related ? "No other products were ordered by these shoppers." : "No products found. Try other words or fewer filters.");
+  const t = data.intent;
+  $("intent").hidden = !t || related;
+  if (t) $("intent").textContent = `Claude understood: ${t.meaning}. Words: ${t.keywords.join(", ")}. Department: ${t.department}.` +
+    (t.min_price != null ? ` From $${t.min_price}.` : "") + (t.max_price != null ? ` Up to $${t.max_price}.` : "");
+  const s = data.stats, items = [["Spanner time", s.elapsed_time], ["CPU time", s.cpu_time], ["Rows read", num(s.rows_scanned)],
+    ["Rows returned", num(s.rows_returned)], ["Planning", s.query_plan_creation_time], ["Embedding", data.embed_ms != null && data.embed_ms + " ms"],
+    ["Claude", data.claude_ms != null && num(data.claude_ms) + " ms"], ["Request to Spanner", num(data.request_ms) + " ms"]];
+  $("stats").replaceChildren(...items.filter(i => i[1]).map(([k, v]) => { const d = el("div"); d.append(el("dt", "", k), el("dd", "", String(v).replace("msecs", "ms").replace("secs", "s"))); return d; }));
+  $("stats").hidden = false; $("planEmpty").hidden = true; $("explainOut").hidden = true;
+  $("sql").textContent = data.sql;
+  $("params").textContent = "Parameters\n" + Object.entries(data.params).map(([k, v]) => `@${k} = ${v}`).join("\n");
+  planRows(); tab($("tabSql").getAttribute("aria-selected") === "true");
+}
+function tab(sql) {
+  $("tabSql").setAttribute("aria-selected", sql); $("tabPlan").setAttribute("aria-selected", !sql);
+  $("sqlView").hidden = !sql || !current; $("planView").hidden = sql || !current;
+}
+async function load(work, done) {
+  const mine = ++ticket; $("go").disabled = true; $("hits").replaceChildren(); $("intent").hidden = true; say("Searching…");
+  try { const data = await work(); if (mine === ticket) done(data); }
+  catch (e) { if (mine === ticket) { say(e.message, true); $("back").hidden = !lastSearch; } }
+  finally { if (mine === ticket) $("go").disabled = false; }
+}
+function run() {
+  const label = document.querySelector("[name=mode]:checked").parentElement.textContent;
+  load(() => post("/api/search", { q: $("q").value, mode: mode(), user: $("user").value, weight: $("weight").value, department: $("department").value,
+    max_price: $("max_price").value, in_stock: $("in_stock").checked, exact: $("exact").checked, claude: $("claude").checked, model: $("model").value }),
+    d => { lastSearch = [d, `Results: ${label}`]; show(...lastSearch); });
+}
+function alsoOrdered(r) { load(() => post("/api/also-ordered", { product: r.ProductId }), d => show(d, `Also ordered with: ${r.Name}`, true)); }
+
+$("form").onsubmit = e => { e.preventDefault(); run(); };
+document.querySelectorAll("[name=mode]").forEach(m => m.onchange = () => { syncOptions(); if ($("q").value.trim()) run(); });
+$("weight").oninput = syncOptions;
+$("back").onclick = () => show(...lastSearch);
+$("all").onchange = planRows;
+$("tabPlan").onclick = () => tab(false); $("tabSql").onclick = () => tab(true);
+$("copy").onclick = async () => { try { await navigator.clipboard.writeText(current.sql); $("copy").textContent = "Copied"; } catch { $("copy").textContent = "Copy failed"; } setTimeout(() => $("copy").textContent = "Copy SQL", 1500); };
+$("explain").onclick = async () => {
+  const out = $("explainOut"), asked = current; out.hidden = false; out.classList.remove("err"); out.textContent = "Claude is reading the plan…"; $("explain").disabled = true;
+  try { const d = await post("/api/explain", { sql: asked.sql, plan_text: asked.plan_text, model: $("model").value }); if (asked === current) out.textContent = d.text; }
+  catch (e) { if (asked === current) { out.textContent = e.message; out.classList.add("err"); } }
+  $("explain").disabled = false;
+};
+fetch("/api/config").then(r => r.json()).then(c => {
+  for (const [id, name] of c.models) $("model").append(new Option(name, id));
+  if (!c.claude) { $("claude").disabled = $("model").disabled = true; $("claudeBox").classList.add("off"); $("claudeOff").hidden = false; $("explain").hidden = true; }
+});
+syncOptions();
+</script>
+</body>
+</html>
