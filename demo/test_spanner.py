@@ -51,6 +51,21 @@ class FakeGemini(BaseHTTPRequestHandler):
         return server.server_port
 
 
+class FakeCommerce(BaseHTTPRequestHandler):
+    """Answers like AI Commerce Search, with product IDs only."""
+    calls, ids, status = [], [], 200
+
+    def do_POST(self):
+        FakeCommerce.calls.append(json.loads(self.rfile.read(int(self.headers["Content-Length"]))))
+        self.send_response(self.status)
+        self.end_headers()
+        self.wfile.write(json.dumps({"error": {"message": "no"}} if self.status != 200 else {
+            "results": [{"id": i} for i in self.ids], "totalSize": len(self.ids),
+            "queryExpansionInfo": {"expandedQuery": True}}).encode())
+
+    log_message, start = FakeGemini.log_message, classmethod(FakeGemini.start.__func__)
+
+
 def search_limit(n):
     """The size check with a lower limit, so that the small test data counts as large."""
     import search
@@ -70,6 +85,7 @@ class SpannerTest(unittest.TestCase):
         import load_popularity
         import spanner
         cls.app, http = app, app.db._http
+        app.commerce.API = f"http://127.0.0.1:{FakeCommerce.start()}/"  # Never the real service.
         instance = spanner.API + "projects/test/instances"
         http.post(instance, json={"instanceId": "test", "instance": {
             "config": "projects/test/instanceConfigs/emulator-config", "displayName": "t", "nodeCount": 1}})
@@ -115,6 +131,8 @@ class SpannerTest(unittest.TestCase):
         vars_ = dict(choice="none", probability=0.9, personal=0.9, status=200, delay=0)
         for k, v in vars_.items():
             setattr(FakeGemini, k, v)
+        FakeCommerce.calls.clear()
+        FakeCommerce.ids, FakeCommerce.status = ["3", "1", "2"], 200
         FakeGemini.calls.clear()
         self.app.decide._answers._items.clear()
         self.app.decide._state.update(failures=0, until=0)
@@ -192,6 +210,29 @@ class SpannerTest(unittest.TestCase):
         self.assertTrue(all(r["Price"] == "20" and r["Category"].startswith("Women") for r in d["rows"]))
         owned = self.search("what do I need for a ski trip, women under 50 dollars", user=1)["rows"]
         self.assertNotIn(self.jacket, [r["ProductId"] for r in owned])
+
+    def test_commerce_search_keeps_googles_order(self):
+        for mode in ("text", "vector", "hybrid"):
+            d = self.search("red coat for women under 50 dollars", mode, engine="commerce")
+            self.assertEqual([r["ProductId"] for r in d["rows"]], ["3", "1", "2"])
+            self.assertEqual((d["understood"]["engine"], d["understood"]["google"]["total"]), ("commerce", 3))
+            self.assertEqual([s["key"] for s in d["steps"]], ["rank"])
+            self.assertIn("price: IN(*, 50.00i)", FakeCommerce.calls[-1]["filter"])
+        self.assertEqual(self.search("red coat", engine="commerce")["understood"]["engine"], "commerce")  # Auto.
+        FakeCommerce.ids = []
+        self.assertEqual(self.search("red coat", "hybrid", engine="commerce")["rows"], [])
+
+    def test_graph_modes_never_use_commerce_search(self):
+        for mode, q in (("graph", "red coat"), ("event", "ski trip"), ("auto", "red coat")):
+            d = self.search(q, mode, user=1, engine="commerce")
+            self.assertEqual((d["understood"]["engine"], d["understood"]["google"]), ("spanner", None))
+        self.assertEqual(FakeCommerce.calls, [])
+
+    def test_commerce_error_is_shown(self):
+        FakeCommerce.status = 403
+        r = self.http.post("/api/search", json={"q": "coat", "mode": "text", "engine": "commerce", "reader": "rules"})
+        self.assertEqual(r.status_code, 502)
+        self.assertIn("roles/retail.viewer", r.get_json()["error"])
 
     def test_large_categories_use_the_vector_index(self):
         from unittest.mock import patch

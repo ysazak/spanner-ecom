@@ -9,9 +9,9 @@ A demo web app to compare search types on the Spanner database `thelook`. Next t
 | Vector | Finds products with a similar meaning |
 | Hybrid | Combines both lists by position |
 | Hybrid + graph | Also moves up brands and categories the shopper ordered, and popular products |
+| Shop by event | The graph knows what an event needs, such as a ski trip. Finds products for each need |
 
 If a question has an event and a product type ("jacket for skiing"), the app searches only that type and prefers what the event needs.
-| Shop by event | The graph knows what an event needs, such as a ski trip. Finds products for each need |
 
 "Also ordered" under a result runs a pure graph query.
 
@@ -37,6 +37,17 @@ gcloud auth application-default login
 ```
 
 The first start downloads the embedding model (83 MB).
+
+## Spanner or AI Commerce Search
+
+Text, Vector and Hybrid can run on Spanner or on Google AI Commerce Search: choose **Search with**. In Auto mode, the choice applies when Auto picks Hybrid. Graph modes always use Spanner.
+
+- AI Commerce Search has no separate text or vector search. Text turns query expansion off (no related products are added). Vector and Hybrid turn it on, so they give the same results.
+- Price, department and stock are sent as filters. Google finds the product type itself.
+- It returns product IDs. The app then reads up to 20 products by key from Spanner. It has no execution plan of its own; the page shows its time and the request.
+- The catalog is a copy (`tlooker.retail_products`), so price and stock can differ from Spanner until the next import.
+
+It needs the API `retail.googleapis.com` and the role `roles/retail.viewer`; `deploy.sh` sets up both. To use another catalog, set `COMMERCE_SERVING_CONFIG`; `off` hides it.
 
 ## Gemini decision model
 
@@ -76,7 +87,7 @@ Needs billing on the project. In Cloud Shell:
 ./deploy.sh
 ```
 
-The script creates a private service `thelook-search` in `europe-west4`. The app can only read the Spanner database and use Gemini. The Claude key is stored in Secret Manager. To open the app:
+The script creates a private service `thelook-search` in `europe-west4`. The app can only read the Spanner database, use Gemini and search the product catalog. The Claude key is stored in Secret Manager. To open the app:
 
 ```bash
 gcloud run services proxy thelook-search --region=europe-west4 --port=8080

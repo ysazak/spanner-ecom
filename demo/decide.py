@@ -74,7 +74,7 @@ def _ask(question, events, ask_personal):
         if time.monotonic() < _state["until"]:
             raise DecisionError("Gemini had several errors, so the app waits before it asks again.")
     try:
-        r = _http.post(API, headers=google_login.headers(), timeout=TIMEOUT, json={
+        r = _http.post(API, headers=google_login.headers(name_project=True), timeout=TIMEOUT, json={
             "model": MODEL, "input": [{"type": "text", "text": question}], "questions": questions})
         if not r.ok:
             raise DecisionError(f"Gemini returned an error ({r.status_code}).")
