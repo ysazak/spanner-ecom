@@ -228,6 +228,20 @@ class SpannerTest(unittest.TestCase):
             self.assertEqual((d["understood"]["engine"], d["understood"]["google"]), ("spanner", None))
         self.assertEqual(FakeCommerce.calls, [])
 
+    def test_example_questions(self):
+        groups = json.loads((ROOT / "static" / "examples.json").read_text())
+        questions = [q for g in groups.values() for q in g]
+        self.assertEqual(len(questions), len(set(questions)))
+        FakeGemini.status = 500  # The rules decide.
+        with self.assertLogs(level="WARNING"):
+            for name, group in groups.items():
+                for q in group:
+                    mode = self.search(q)["understood"]["mode"]
+                    if name.startswith("Events"):
+                        self.assertEqual(mode, "Shop by event", q)
+                    elif not name.startswith("Unclear"):
+                        self.assertEqual(mode, "Hybrid", q)
+
     def test_commerce_error_is_shown(self):
         FakeCommerce.status = 403
         r = self.http.post("/api/search", json={"q": "coat", "mode": "text", "engine": "commerce", "reader": "rules"})

@@ -1,0 +1,34 @@
+{
+  "Price, department and stock": [
+    "warm red winter coat for women under 50 dollars",
+    "men's jeans between 40 and 80 dollars",
+    "women's dress under 30 dollars"
+  ],
+  "Exact words": [
+    "levi 501 jeans",
+    "north face jacket",
+    "calvin klein underwear"
+  ],
+  "Meaning, not exact words": [
+    "something to keep my hands warm",
+    "sleepwear that feels soft",
+    "soft and warm knitwear"
+  ],
+  "Events (Shop by event)": [
+    "what do I need for a ski trip",
+    "trip to the Alps for women under 100 dollars",
+    "beach holiday",
+    "job interview",
+    "wedding guest"
+  ],
+  "Event and product type": [
+    "women's jacket for skiing",
+    "shorts for the gym"
+  ],
+  "Unclear, so Gemini can help": [
+    "clothes for a pilates class",
+    "maternity clothes",
+    "something cosy for winter",
+    "elegant outfit for the office"
+  ]
+}

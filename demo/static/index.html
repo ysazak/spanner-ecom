@@ -32,6 +32,9 @@ button:disabled { opacity: .5; cursor: default; }
 .primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 600; }
 .searchrow { display: flex; gap: 8px; }
 .searchrow input { flex: 1; min-width: 0; font-size: 17px; padding: 10px 12px; }
+.examples { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 10px; color: var(--soft); font-size: 14px; }
+.examples[hidden] { display: none; }
+.examples select { flex: 0 1 420px; min-width: 0; max-width: 100%; }
 .modes { display: flex; flex-wrap: wrap; margin: 12px 0 10px; border: 0; padding: 0; gap: 6px; }
 .modes label { border: 1px solid var(--line); background: var(--panel); border-radius: 6px; padding: 7px 14px; cursor: pointer; }
 .modes input { position: absolute; opacity: 0; }
@@ -107,6 +110,7 @@ pre { margin: 0; padding: 14px; overflow-x: auto; font: 13px/1.5 ui-monospace, m
       <input type="text" id="q" aria-label="What are you looking for?" value="warm red winter coat for women under 50 dollars" maxlength="500">
       <button class="primary" id="go">Search</button>
     </div>
+    <label class="examples" id="examplesRow" hidden>Example questions <select id="examples"><option value="">Choose a question</option></select></label>
     <fieldset class="modes" aria-label="Search mode">
       <label><input type="radio" name="mode" value="auto" checked>Auto</label>
       <label><input type="radio" name="mode" value="text">Text</label>
@@ -336,6 +340,15 @@ function alsoOrdered(r) { load(() => post("/api/also-ordered", { product: r.Prod
 
 $("form").onsubmit = e => { e.preventDefault(); run(); };
 document.querySelectorAll("[name=mode]").forEach(m => m.onchange = () => { syncOptions(); if ($("q").value.trim()) run(); });
+$("examples").onchange = () => { if ($("examples").value) { $("q").value = $("examples").value; $("go").focus(); } };
+$("q").oninput = () => { $("examples").value = ""; };  // The question was changed by hand.
+fetch("examples.json").then(r => r.json()).then(groups => {
+  for (const [name, questions] of Object.entries(groups)) {
+    const g = document.createElement("optgroup"); g.label = name;
+    g.append(...questions.map(q => new Option(q, q))); $("examples").append(g);
+  }
+  $("examplesRow").hidden = false;
+}).catch(() => {});  // The page works without examples.
 $("engine").onchange = () => { syncOptions(); if ($("q").value.trim()) run(); };
 $("weight").oninput = syncOptions;
 $("back").onclick = () => show(...lastSearch);
