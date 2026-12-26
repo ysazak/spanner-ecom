@@ -1,5 +1,13 @@
 # Project context
 
+## Main rule: built for large scale from day one
+
+- Assume millions of products, shoppers and orders, and many searches at the same time.
+- Searches use indexes and fixed limits. No full table scans, and no counting of orders during a search.
+- Knowledge (events, product words) is data in Spanner, not lists in code.
+- The app keeps no state of its own, so any number of copies can run.
+- Every change is tested on the Spanner emulator (see `demo/README.md`).
+
 ## Google Cloud setup
 
 Project ID: `project-573dc2c3-5486-4226-928`
@@ -11,6 +19,7 @@ Project ID: `project-573dc2c3-5486-4226-928`
   - Database: `thelook`
   - Graph: `TheLookGraph` (schema: `spanner/thelook_graph.sql`)
   - Search: text index `ProductNameIndex`, vector index `ProductEmbeddingIndex` (384 dimensions, all-MiniLM-L6-v2; see `spanner/search_indexes.sql`)
+  - Events and product words: `spanner/search_knowledge.sql` (not created in `thelook` yet)
 - **AI Commerce Search**: details not added yet
 - **GitHub**: `ysazak/spanner-ecom`
 - **Demo app**: `demo/` (Flask; see `demo/README.md`). Deploy to Cloud Run with `demo/deploy.sh` (service `thelook-search`, `europe-west4`)

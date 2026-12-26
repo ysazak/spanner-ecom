@@ -1,20 +1,24 @@
 """Demo: text, vector, hybrid and graph search on Spanner, with the execution plan."""
 import os
+import re
 import time
-from functools import lru_cache
 
+import numpy as np
 from flask import Flask, jsonify, request
 
 import claude
-import events
 import intent
+import knowledge
 import plan
 import search
+from cache import TTLCache
 from embedder import Embedder
 from spanner import Spanner, SpannerError
 
 app = Flask(__name__, static_folder="static", static_url_path="")
 db, embedder = Spanner(), Embedder()
+known = knowledge.Knowledge(db)
+shoppers = TTLCache(seconds=300, size=100000)
 
 
 class BadInput(Exception):
@@ -53,19 +57,27 @@ def elapsed(start):
     return round((time.perf_counter() - start) * 1000, 2)
 
 
-@lru_cache(maxsize=10000)
-def order_count(user):
-    """Remembered while the app runs, because the demo orders do not change."""
-    rows, _ = db.query("SELECT COUNT(*) AS n FROM Orders WHERE UserId = @user",
-                       {"user": str(user)}, {"user": {"code": "INT64"}})
-    return int(rows[0]["n"])
+def has_orders(user):
+    """Reads one row at most, however many orders the shopper has."""
+    return shoppers.get(user, lambda: bool(db.query(
+        "SELECT 1 AS Found FROM Orders WHERE UserId = @user LIMIT 1",
+        {"user": str(user)}, {"user": {"code": "INT64"}})[0]))
 
 
-def run(mode, sql, params, types):
+def mix(first, second, share):
+    """A search vector between two meanings. share is the part of the second one."""
+    v = np.asarray(first) + share * np.asarray(second)
+    return [float(x) for x in v / np.linalg.norm(v)]
+
+
+def run(mode, sql, params, types, details=True):
+    """details=False skips the execution plan, which costs extra time. Real shops should use that."""
+    if not details:
+        return {"rows": db.query(sql, params, types)[0], "timing": []}
     start = time.perf_counter()
     rows, stats = db.query(sql, params, types, profile=True)
     request_ms = elapsed(start)
-    shown = {k: f"[{len(v)} numbers: {v[0]:.4f}, {v[1]:.4f}, ...]" if k == "vector" else v
+    shown = {k: f"[{len(v)} numbers: {v[0]:.4f}, {v[1]:.4f}, ...]" if k.startswith("vector") else v
              for k, v in params.items()}
     tree = plan.build_tree(stats)
     if not tree:
@@ -138,41 +150,74 @@ def api_search():
         if filters["max_price"] is None:
             filters["max_price"] = found["max_price"]
         filters["min_price"] = found["min_price"]
-        filters["categories"] = found["categories"]
         filters["in_stock"] = filters["in_stock"] or bool(found.get("in_stock"))
         timing.append({"title": "Understand the question", "ms": elapsed(step), "where": "app"})
     meaning = found["meaning"] if found else question
     text_query = search.to_text_query(" ".join(found["keywords"]) if found else question)
-    if not meaning or (mode != "vector" and not text_query):
+    if not meaning or (mode in ("text", "hybrid", "graph") and not text_query):
         raise BadInput("Add at least one product word, for example: coat under 50 dollars.")
 
-    event = found["event"] if found else events.find(question)
+    event, vector = None, None
+    if found or mode != "text":
+        step = time.perf_counter()
+        facts = known.get()
+        if found:
+            words = found.get("product_types")
+            filters["categories"] = knowledge.categories(
+                facts, re.findall(r"\w+", meaning) if words is None else words)
+        about = (found or {}).get("occasion") or knowledge.without_types(facts, meaning)
+        vector, about_vector = embedder.embed([meaning, about])
+        if found or mode == "event":
+            event = knowledge.match(facts, about_vector)
+        timing.append({"title": "Find the event and product type", "ms": elapsed(step), "where": "app"})
     if mode == "event" and not event:
-        names = ", ".join(name for name, _, _ in events.EVENTS.values())
-        raise BadInput(f"Name an event in your question. The demo knows: {names}.")
+        names = [e.name for e in known.get().events.values()][:10]
+        raise BadInput(f"No event found in your question. Examples: {', '.join(names)}." if names
+                       else "No events are loaded. Run load_knowledge.py.")
     reason = None
     if mode == "auto":
         step = time.perf_counter()
-        orders = None if user is None else order_count(user)
-        mode, reason = search.choose(event, filters["categories"], orders, weight)
+        orders = None if user is None else has_orders(user)
+        mode, reason = search.choose(event and event.name, bool(filters["categories"]), orders, weight)
         timing.append({"title": "Decide if the graph is needed", "ms": elapsed(step), "where": "app"})
+        if mode != "event" and not text_query:
+            raise BadInput("Add at least one product word, for example: coat under 50 dollars.")
 
-    vector = None
-    if mode != "text":
-        step = time.perf_counter()
-        vector = [float(x) for x in embedder.embed([meaning])[0]]
-        timing.append({"title": "Create the embedding", "ms": elapsed(step), "where": "app"})
+    exact, used_event = bool(body.get("exact")), None
     if mode == "event":
-        filters["categories"] = []  # The graph chooses the categories.
-        query = search.build_event(event, vector, filters, user)
+        filters["categories"] = []  # The event decides the categories.
+        needs = [n for n in event.needs if not filters["department"]
+                 or n.category.startswith(filters["department"] + " > ")]
+        query = search.build_event([(n.category, mix(n.vector, vector, 0.3)) for n in needs],
+                                   filters, user, exact)
+        used_event = event.name
     else:
-        query = search.build(mode, text_query, vector, filters, user, weight, bool(body.get("exact")))
-    result = run(mode, *query)
+        if event and vector is not None and mode != "text":
+            # "Jacket for skiing": only jackets, but closer to what the event needs.
+            need = next((n for n in event.needs if n.category.split(" > ")[1] in filters["categories"]
+                         and n.category.startswith(filters["department"] or "")), None)
+            if need:
+                vector, used_event = mix(vector, need.vector, 0.7), event.name
+        query = search.build(mode, text_query, None if mode == "text" else [float(x) for x in vector],
+                             filters, user, weight, exact)
+    result = run(mode, *query, details=bool(body.get("details")))
+    if mode == "event":
+        result["rows"] = group(result["rows"], needs, 4 if filters["department"] else 2)
     understood = {"reader": claude.MODELS.get(reader, "Rules") if found else None, "note": note,
                   "meaning": meaning, "words": text_query.split(" OR ") if mode not in ("vector", "event") else [],
-                  "filters": filters, "mode": search.MODES[mode], "reason": reason,
-                  "event": events.EVENTS[event][0] if mode == "event" else None}
+                  "filters": filters, "mode": search.MODES[mode], "reason": reason, "event": used_event}
     return finish(result | {"understood": understood}, start, timing)
+
+
+def group(rows, needs, size):
+    """Keeps the best products of each need, and adds the name of the need."""
+    kept, count = [], {}
+    for r in rows:
+        i = int(r.pop("NeedIndex"))
+        count[i] = count.get(i, 0) + 1
+        if count[i] <= size:
+            kept.append(r | {"Need": needs[i].title})
+    return kept
 
 
 @app.post("/api/also-ordered")
@@ -182,7 +227,7 @@ def api_also_ordered():
     if product is None:
         raise BadInput("Product ID is missing.")
     return finish(run("related", search.ALSO_ORDERED, {"product": str(product)},
-                      {"product": {"code": "INT64"}}), start)
+                      {"product": {"code": "INT64"}}, bool(request.get_json().get("details"))), start)
 
 
 @app.post("/api/explain")

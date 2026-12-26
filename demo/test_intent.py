@@ -34,12 +34,6 @@ class IntentTest(unittest.TestCase):
         self.check("coat for women over 50 dollars", 50, None, "Women", "coat")
         self.check("collar shirt", None, None, words="collar OR shirt")
 
-    def test_product_type(self):
-        self.assertEqual(read("red coat")["categories"], ["Outerwear & Coats", "Blazers & Jackets"])
-        self.assertEqual(read("warm gloves")["categories"], ["Accessories"])
-        self.assertEqual(read("skirt with leggings")["categories"], [])
-        self.assertEqual(read("gift for dad")["categories"], [])
-
     def test_other(self):
         self.check("matching pajamas for men and women", None, None, "Any")
         self.assertTrue(read("red dress in stock")["in_stock"])

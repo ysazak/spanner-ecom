@@ -6,17 +6,12 @@ from typing import Literal
 import anthropic
 from pydantic import BaseModel, Field, ValidationError
 
-from events import EVENTS
+from cache import TTLCache
 
 MODELS = {"claude-opus-5-6": "Opus 5.6", "claude-sonnet-5-6": "Sonnet 5.6",
           "claude-haiku-5-5": "Haiku 5.5"}
-
-CATEGORIES = Literal[
-    "Accessories", "Active", "Blazers & Jackets", "Clothing Sets", "Dresses",
-    "Fashion Hoodies & Sweatshirts", "Intimates", "Jeans", "Jumpsuits & Rompers", "Leggings",
-    "Maternity", "Outerwear & Coats", "Pants", "Pants & Capris", "Plus", "Shorts", "Skirts",
-    "Sleep & Lounge", "Socks", "Socks & Hosiery", "Suits", "Suits & Sport Coats", "Sweaters",
-    "Swim", "Tops & Tees", "Underwear"]
+# The same question gets the same answer for a day. This saves money and time.
+_answers = TTLCache(seconds=24 * 3600, size=10000)
 
 
 class ClaudeError(Exception):
@@ -29,11 +24,11 @@ class SearchIntent(BaseModel):
     keywords: list[str] = Field(description="2 to 8 single words likely to be in the product name, "
                                             "with useful synonyms. Used for text search.")
     department: Literal["Women", "Men", "Any"]
-    categories: list[CATEGORIES] = Field(description="All categories that can hold the wanted "
-                                                     "product. Empty if you are not sure, or if the shopper "
-                                                     "needs several things for an event.")
-    event: Literal[tuple(EVENTS)] | None = Field(description="The event, sport or occasion the shopper "
-                                                             "names, if it is in the list.")
+    product_types: list[str] = Field(description="The kinds of product the shopper names, as single "
+                                                 "lowercase English nouns such as jacket or jeans. "
+                                                 "Empty if the shopper names none.")
+    occasion: str | None = Field(description="The event, sport or occasion in 2 to 5 English words, "
+                                             "such as ski trip, if the shopper names one.")
     min_price: float | None = Field(description="In USD, only if the shopper gave one.")
     max_price: float | None = Field(description="In USD, only if the shopper gave one.")
     in_stock: bool = Field(description="True only if the shopper asks for products in stock.")
@@ -79,6 +74,10 @@ def _call(model, method, **kwargs):
 
 
 def understand(question, model):
+    return _answers.get((model, " ".join(question.lower().split())), lambda: _understand(question, model))
+
+
+def _understand(question, model):
     response = _call(
         model, "parse", output_format=SearchIntent,
         system="You prepare searches for an online clothing shop. Product names are in English. "

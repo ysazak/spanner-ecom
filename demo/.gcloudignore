@@ -1,9 +1,8 @@
 .venv
 __pycache__
 deploy.sh
-load_embeddings.py
 README.md
 setup_github_deploy.sh
-test_intent.py
-load_events.py
-test_modes.py
+test_*.py
+load_*.py
+data

@@ -1,0 +1,322 @@
+[
+{
+"q": "what do I need for a ski trip",
+"event": "ski",
+"type": false
+},
+{
+"q": "trip to the Alps in January",
+"event": "ski",
+"type": false
+},
+{
+"q": "clothes for snowboarding under 100 dollars",
+"event": "ski",
+"type": false
+},
+{
+"q": "jacket for skiing",
+"event": "ski",
+"type": true
+},
+{
+"q": "warm gloves for a ski holiday",
+"event": "ski",
+"type": true
+},
+{
+"q": "we are going to a ski resort with friends",
+"event": "ski",
+"type": false
+},
+{
+"q": "outfit for a beach wedding under 100 dollars",
+"event": "wedding",
+"type": false
+},
+{
+"q": "what should I wear to my cousin's wedding",
+"event": "wedding",
+"type": false
+},
+{
+"q": "dress for a wedding guest",
+"event": "wedding",
+"type": true
+},
+{
+"q": "elegant clothes for a black tie event",
+"event": "wedding",
+"type": false
+},
+{
+"q": "job interview clothes for men",
+"event": "interview",
+"type": false
+},
+{
+"q": "I start a new office job next week",
+"event": "interview",
+"type": false
+},
+{
+"q": "blazer for a job interview",
+"event": "interview",
+"type": true
+},
+{
+"q": "what to wear to an important business meeting",
+"event": "interview",
+"type": false
+},
+{
+"q": "beach holiday in Spain",
+"event": "beach",
+"type": false
+},
+{
+"q": "summer vacation by the sea",
+"event": "beach",
+"type": false
+},
+{
+"q": "going to a tropical island next month",
+"event": "beach",
+"type": false
+},
+{
+"q": "shorts for the beach",
+"event": "beach",
+"type": true
+},
+{
+"q": "I am training for my first marathon",
+"event": "running",
+"type": false
+},
+{
+"q": "clothes for jogging",
+"event": "running",
+"type": false
+},
+{
+"q": "running shorts for women",
+"event": "running",
+"type": true
+},
+{
+"q": "socks for running",
+"event": "running",
+"type": true
+},
+{
+"q": "gym clothes for men",
+"event": "gym",
+"type": false
+},
+{
+"q": "I want to start weight lifting",
+"event": "gym",
+"type": false
+},
+{
+"q": "hoodie for the gym",
+"event": "gym",
+"type": true
+},
+{
+"q": "yoga outfit",
+"event": "yoga",
+"type": false
+},
+{
+"q": "clothes for a pilates class",
+"event": "yoga",
+"type": false
+},
+{
+"q": "leggings for yoga",
+"event": "yoga",
+"type": true
+},
+{
+"q": "camping weekend in the forest",
+"event": "hiking",
+"type": false
+},
+{
+"q": "hiking trip in autumn",
+"event": "hiking",
+"type": false
+},
+{
+"q": "pants for hiking",
+"event": "hiking",
+"type": true
+},
+{
+"q": "trekking in Nepal",
+"event": "hiking",
+"type": false
+},
+{
+"q": "birthday party outfit for women",
+"event": "party",
+"type": false
+},
+{
+"q": "going out dancing with friends",
+"event": "party",
+"type": false
+},
+{
+"q": "dress for a new year's eve party",
+"event": "party",
+"type": true
+},
+{
+"q": "something for date night",
+"event": "party",
+"type": false
+},
+{
+"q": "cosy evening at home",
+"event": "home",
+"type": false
+},
+{
+"q": "sleepover with friends",
+"event": "home",
+"type": false
+},
+{
+"q": "pajamas for a lazy sunday at home",
+"event": "home",
+"type": true
+},
+{
+"q": "warm red winter coat for women under 50 dollars",
+"event": null,
+"type": true
+},
+{
+"q": "snow white dress",
+"event": null,
+"type": true
+},
+{
+"q": "levi's 501 jeans",
+"event": null,
+"type": true
+},
+{
+"q": "black leather jacket",
+"event": null,
+"type": true
+},
+{
+"q": "blue cotton shirt",
+"event": null,
+"type": false
+},
+{
+"q": "plus size swimsuit",
+"event": null,
+"type": true
+},
+{
+"q": "wool sweater with zipper",
+"event": null,
+"type": true
+},
+{
+"q": "men's grey t-shirt",
+"event": null,
+"type": false
+},
+{
+"q": "leather belt brown",
+"event": null,
+"type": true
+},
+{
+"q": "polka dot skirt",
+"event": null,
+"type": true
+},
+{
+"q": "calvin klein underwear",
+"event": null,
+"type": false
+},
+{
+"q": "striped long sleeve top",
+"event": null,
+"type": false
+},
+{
+"q": "waterproof jacket",
+"event": null,
+"type": true
+},
+{
+"q": "gift for my wife under 30 dollars",
+"event": null,
+"type": false
+},
+{
+"q": "warm clothes for winter",
+"event": null,
+"type": false
+},
+{
+"q": "high waist skinny jeans",
+"event": null,
+"type": true
+},
+{
+"q": "silk tie",
+"event": null,
+"type": false
+},
+{
+"q": "comfortable bra",
+"event": null,
+"type": false
+},
+{
+"q": "something red",
+"event": null,
+"type": false
+},
+{
+"q": "summer dress",
+"event": null,
+"type": true
+},
+{
+"q": "cheap socks",
+"event": null,
+"type": true
+},
+{
+"q": "navy blue polo",
+"event": null,
+"type": false
+},
+{
+"q": "maternity clothes",
+"event": null,
+"type": false
+},
+{
+"q": "dress and jacket for a wedding",
+"event": "wedding",
+"type": true
+},
+{
+"q": "sports bra",
+"event": null,
+"type": false
+}
+]

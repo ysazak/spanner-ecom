@@ -9,4 +9,4 @@ RUN python -c "import embedder; embedder.Embedder()"
 COPY . .
 RUN useradd --create-home app
 USER app
-CMD exec gunicorn --bind "0.0.0.0:${PORT:-8080}" --workers 1 --threads 8 --timeout 120 app:app
+CMD exec gunicorn --bind "0.0.0.0:${PORT:-8080}" --workers 1 --threads 16 --timeout 120 app:app

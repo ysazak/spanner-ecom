@@ -1,0 +1,35 @@
+"""Rules that need no database and no model."""
+import re
+import unittest
+
+from cache import TTLCache
+from search import MODES, build, build_event, choose
+
+
+class SearchTest(unittest.TestCase):
+    def test_auto_mode(self):
+        self.assertEqual(choose("Ski trip", False, None)[0], "event")
+        self.assertEqual(choose("Ski trip", False, True)[0], "event")
+        self.assertEqual(choose("Ski trip", True, None)[0], "hybrid")
+        self.assertEqual(choose("Ski trip", True, True)[0], "graph")
+        self.assertEqual(choose(None, True, False)[0], "hybrid")
+        self.assertEqual(choose(None, True, True, 0)[0], "hybrid")
+        self.assertEqual(choose(None, False, True)[0], "graph")
+
+    def test_all_parameters_are_defined(self):
+        filters = {"department": "Women", "categories": ["Jeans"], "max_price": 50.0, "in_stock": True}
+        queries = [build(m, "red", [0.0], filters, 1) for m in MODES if m != "event"]
+        queries.append(build_event([("Women > Swim", [0.0]), ("Women > Shorts", [0.0])], filters, 1))
+        for sql, params, types in queries:
+            self.assertEqual(set(re.findall(r"(?<!\w)@(\w+)", sql)), set(params))
+            self.assertEqual(set(params), set(types))
+
+    def test_cache(self):
+        calls, cache = [], TTLCache(seconds=60, size=2)
+        for key in (1, 1, 2, 3, 1):  # 3 pushes 1 out.
+            cache.get(key, lambda: calls.append(key))
+        self.assertEqual(calls, [1, 2, 3, 1])
+
+
+if __name__ == "__main__":
+    unittest.main()

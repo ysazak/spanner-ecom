@@ -1,10 +1,19 @@
--- Events (ski trip, wedding, ...) and what shoppers need for them.
--- Run after thelook_graph.sql and search_indexes.sql. Data: demo/load_events.py.
+-- What the search knows about events and product words, stored as data so that it can grow
+-- without code changes. Run after thelook_graph.sql and search_indexes.sql.
+-- Data: demo/data/*.json, loaded by demo/load_knowledge.py.
 
 CREATE TABLE Events (
   EventId STRING(64) NOT NULL,
   Name STRING(MAX) NOT NULL,
 ) PRIMARY KEY (EventId);
+
+-- Example phrases. A question is matched to an event by meaning, not by exact words.
+CREATE TABLE EventPhrases (
+  EventId STRING(64) NOT NULL,
+  Phrase STRING(255) NOT NULL,
+  Embedding ARRAY<FLOAT32>(vector_length=>384) NOT NULL,
+) PRIMARY KEY (EventId, Phrase),
+  INTERLEAVE IN PARENT Events ON DELETE CASCADE;
 
 -- One row per event, need and category. Embedding describes the ideal product for the need.
 CREATE TABLE EventNeeds (
@@ -17,6 +26,21 @@ CREATE TABLE EventNeeds (
   CONSTRAINT FK_EventNeeds_Categories FOREIGN KEY (CategoryId) REFERENCES Categories (CategoryId),
 ) PRIMARY KEY (EventId, Position, CategoryId),
   INTERLEAVE IN PARENT Events ON DELETE CASCADE;
+
+-- Product words and their category names (without the department), such as parka -> Outerwear & Coats.
+CREATE TABLE ProductTypes (
+  Word STRING(64) NOT NULL,
+  CategoryNames ARRAY<STRING(255)> NOT NULL,
+) PRIMARY KEY (Word);
+
+-- Shoppers who bought and kept the product. Calculated in advance by demo/load_popularity.py,
+-- because counting orders during a search gets slower as the shop grows.
+ALTER TABLE Products ADD COLUMN Buyers INT64;
+
+-- Lets the vector index apply the category and price filters without reading Products.
+ALTER VECTOR INDEX ProductEmbeddingIndex ADD STORED COLUMN CategoryId;
+
+ALTER VECTOR INDEX ProductEmbeddingIndex ADD STORED COLUMN RetailPrice;
 
 -- The same graph as in thelook_graph.sql, plus Event nodes and Needs links.
 CREATE OR REPLACE PROPERTY GRAPH TheLookGraph

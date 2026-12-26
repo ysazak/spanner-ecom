@@ -70,7 +70,8 @@ echo "5/5 Building and deploying (this takes some minutes)"
 gcloud run deploy "$SERVICE" --source=. --region="$REGION" --quiet \
   --service-account="$RUN_SA" \
   --build-service-account="projects/$PROJECT/serviceAccounts/$BUILD_SA" \
-  --no-allow-unauthenticated --memory=1Gi --cpu=1 --min-instances=0 --max-instances=1 \
+  --no-allow-unauthenticated --memory=1Gi --cpu=1 --concurrency=16 \
+  --min-instances="${MIN_INSTANCES:-0}" --max-instances="${MAX_INSTANCES:-3}" \
   --update-env-vars="$VARS" \
   "${CLAUDE[@]}"
 gcloud run services add-iam-policy-binding "$SERVICE" --region="$REGION" \

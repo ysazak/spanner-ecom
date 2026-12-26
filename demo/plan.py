@@ -1,6 +1,6 @@
 """Turns Spanner's execution plan into a simple tree."""
 
-GRAPH_TABLES = ("Orders", "OrderItems", "EventNeeds", "Events")
+GRAPH_TABLES = ("Orders", "OrderItems")
 # Steps shown by default, next to every read of a real table or index.
 MAIN_STEPS = ("Hash Join", "Merge Join", "Push Broadcast Hash Join", "Aggregate", "Sort",
               "Sort Limit", "Union All", "TVF", "Distributed Cross Apply")
@@ -131,11 +131,14 @@ def steps(tree, stats, mode):
         "vector": ("Vector search", "Finds products with a similar meaning and keeps the best 100."),
         "merge": ("Combine the results", "Puts the lists together. A product in both lists gets both scores."),
         "graph": ("Graph lookup", "Follows links from the product to its shoppers, and to their other orders."
-                  if related else "Follows links: what this shopper ordered, and who bought each product."),
+                  if related else "Follows links to find what this shopper ordered before."),
         "rank": ("Sort the results" if related else "Rank and add details",
                  "Sorts by shared shoppers." if related
                  else "Calculates the final score, adds brand and price, and keeps the best 20."),
     }
+    if mode == "event":
+        texts["vector"] = ("Vector search for each need", "Finds the closest products for every need of the event.")
+        texts["rank"] = ("Group and add details", "Removes products the shopper has, and adds brand and price.")
     if mode in ("text", "vector"):
         texts["merge"] = ("Score the results", "Gives each product a score from its position.")
     result = [{"key": k, "title": t, "text": d, "ms": round(ms[k], 2), "rows_out": out_rows.get(k),
