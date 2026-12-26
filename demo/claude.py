@@ -6,6 +6,8 @@ from typing import Literal
 import anthropic
 from pydantic import BaseModel, Field, ValidationError
 
+from events import EVENTS
+
 MODELS = {"claude-opus-5-6": "Opus 5.6", "claude-sonnet-5-6": "Sonnet 5.6",
           "claude-haiku-5-5": "Haiku 5.5"}
 
@@ -28,7 +30,10 @@ class SearchIntent(BaseModel):
                                             "with useful synonyms. Used for text search.")
     department: Literal["Women", "Men", "Any"]
     categories: list[CATEGORIES] = Field(description="All categories that can hold the wanted "
-                                                     "product. Empty if you are not sure.")
+                                                     "product. Empty if you are not sure, or if the shopper "
+                                                     "needs several things for an event.")
+    event: Literal[tuple(EVENTS)] | None = Field(description="The event, sport or occasion the shopper "
+                                                             "names, if it is in the list.")
     min_price: float | None = Field(description="In USD, only if the shopper gave one.")
     max_price: float | None = Field(description="In USD, only if the shopper gave one.")
     in_stock: bool = Field(description="True only if the shopper asks for products in stock.")

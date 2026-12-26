@@ -1,10 +1,12 @@
 """Demo: text, vector, hybrid and graph search on Spanner, with the execution plan."""
 import os
 import time
+from functools import lru_cache
 
 from flask import Flask, jsonify, request
 
 import claude
+import events
 import intent
 import plan
 import search
@@ -49,6 +51,14 @@ def number(value, name, kind=float, low=0, high=1e9):
 
 def elapsed(start):
     return round((time.perf_counter() - start) * 1000, 2)
+
+
+@lru_cache(maxsize=10000)
+def order_count(user):
+    """Remembered while the app runs, because the demo orders do not change."""
+    rows, _ = db.query("SELECT COUNT(*) AS n FROM Orders WHERE UserId = @user",
+                       {"user": str(user)}, {"user": {"code": "INT64"}})
+    return int(rows[0]["n"])
 
 
 def run(mode, sql, params, types):
@@ -105,12 +115,13 @@ def api_search():
     mode, reader = body.get("mode"), body.get("reader")
     if not question:
         raise BadInput("Type what you want to find.")
-    if mode not in search.MODES:
+    if mode != "auto" and mode not in search.MODES:
         raise BadInput("Unknown search mode.")
     filters = {"in_stock": bool(body.get("in_stock")), "department": body.get("department"),
                "min_price": None, "categories": [], "max_price": number(body.get("max_price"), "Max price")}
     user = number(body.get("user"), "Shopper ID", int, 1, 2**62)
     weight = number(body.get("weight"), "Graph weight", float, 0, 5)
+    weight = 1.0 if weight is None else weight
 
     step, found, note, timing = time.perf_counter(), None, None, []
     if reader in claude.MODELS:
@@ -135,16 +146,32 @@ def api_search():
     if not meaning or (mode != "vector" and not text_query):
         raise BadInput("Add at least one product word, for example: coat under 50 dollars.")
 
+    event = found["event"] if found else events.find(question)
+    if mode == "event" and not event:
+        names = ", ".join(name for name, _, _ in events.EVENTS.values())
+        raise BadInput(f"Name an event in your question. The demo knows: {names}.")
+    reason = None
+    if mode == "auto":
+        step = time.perf_counter()
+        orders = None if user is None else order_count(user)
+        mode, reason = search.choose(event, filters["categories"], orders, weight)
+        timing.append({"title": "Decide if the graph is needed", "ms": elapsed(step), "where": "app"})
+
     vector = None
     if mode != "text":
         step = time.perf_counter()
         vector = [float(x) for x in embedder.embed([meaning])[0]]
         timing.append({"title": "Create the embedding", "ms": elapsed(step), "where": "app"})
-    result = run(mode, *search.build(mode, text_query, vector, filters, user,
-                                     1.0 if weight is None else weight, bool(body.get("exact"))))
+    if mode == "event":
+        filters["categories"] = []  # The graph chooses the categories.
+        query = search.build_event(event, vector, filters, user)
+    else:
+        query = search.build(mode, text_query, vector, filters, user, weight, bool(body.get("exact")))
+    result = run(mode, *query)
     understood = {"reader": claude.MODELS.get(reader, "Rules") if found else None, "note": note,
-                  "meaning": meaning, "words": text_query.split(" OR ") if mode != "vector" else [],
-                  "filters": filters}
+                  "meaning": meaning, "words": text_query.split(" OR ") if mode not in ("vector", "event") else [],
+                  "filters": filters, "mode": search.MODES[mode], "reason": reason,
+                  "event": events.EVENTS[event][0] if mode == "event" else None}
     return finish(result | {"understood": understood}, start, timing)
 
 

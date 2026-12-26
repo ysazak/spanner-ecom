@@ -82,6 +82,8 @@ class Spanner:
         return [dict(zip(names, row)) for row in r.get("rows", [])], r.get("stats", {})
 
     def update(self, table, columns, rows):
-        self._with_session(":commit", {
-            "singleUseTransaction": {"readWrite": {}},
-            "mutations": [{"update": {"table": table, "columns": columns, "values": rows}}]})
+        self.commit([{"update": {"table": table, "columns": columns, "values": rows}}])
+
+    def commit(self, mutations):
+        self._with_session(":commit", {"singleUseTransaction": {"readWrite": {}},
+                                       "mutations": mutations})

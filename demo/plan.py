@@ -1,6 +1,6 @@
 """Turns Spanner's execution plan into a simple tree."""
 
-GRAPH_TABLES = ("Orders", "OrderItems")
+GRAPH_TABLES = ("Orders", "OrderItems", "EventNeeds", "Events")
 # Steps shown by default, next to every read of a real table or index.
 MAIN_STEPS = ("Hash Join", "Merge Join", "Push Broadcast Hash Join", "Aggregate", "Sort",
               "Sort Limit", "Union All", "TVF", "Distributed Cross Apply")

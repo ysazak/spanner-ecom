@@ -1,11 +1,26 @@
 """Builds the search SQL for each mode. All user input goes in as query parameters."""
 import re
 
-MODES = ("text", "vector", "hybrid", "graph")
+MODES = {"text": "Text", "vector": "Vector", "hybrid": "Hybrid", "graph": "Hybrid + graph",
+         "event": "Shop by event"}
 CANDIDATES = 100
 RESULTS = 20
 STOPWORDS = set("a an and any are at by can do for from i in is it me my need of on or some that "
                 "the to under want with something looking find show".split())
+
+
+def choose(event, categories, orders, weight=1.0):
+    """Auto mode: decides if the graph is worth its time. Returns (mode, reason)."""
+    if event and not categories:
+        return "event", "The question names an event, not one product type. The graph knows what the event needs."
+    why = "The question names one product type, so this is a normal search. " if event else ""
+    if orders is None:
+        return "hybrid", why + "No shopper is given, so the graph has nothing personal to add."
+    if not orders:
+        return "hybrid", why + "This shopper has no orders, so the graph has nothing personal to add."
+    if not weight:
+        return "hybrid", why + "The graph weight is 0."
+    return "graph", why + f"This shopper has {orders} past order{'s' if orders > 1 else ''}, so the graph can personalise the order."
 
 
 def to_text_query(text):
@@ -122,6 +137,44 @@ LEFT JOIN shopper_categories sc ON sc.CategoryId = p.CategoryId
 LEFT JOIN popularity pop ON pop.ProductId = p.ProductId
 ORDER BY Score DESC, p.ProductId
 LIMIT {RESULTS}""", params, types
+
+
+def build_event(event, vector, filters, user_id=None):
+    params, types = {}, {}
+    where = _filters(filters, params, types)
+    params |= {"event": event, "vector": vector, "user": None if user_id is None else str(user_id),
+               "per_need": "4" if "department" in params else "2"}
+    types |= {"event": {"code": "STRING"}, "user": {"code": "INT64"}, "per_need": {"code": "INT64"},
+              "vector": {"code": "ARRAY", "arrayElementType": {"code": "FLOAT32"}}}
+    department = "\n    WHERE STARTS_WITH(k.CategoryId, @department)" if "department" in params else ""
+    return f"""WITH needs AS (
+  -- Graph: what the event needs
+  SELECT * FROM GRAPH_TABLE(TheLookGraph
+    MATCH (:Event {{EventId: @event}})-[n:Needs]->(k:Category){department}
+    RETURN n.Position AS Position, n.Need AS Need, n.Embedding AS NeedVector,
+           k.CategoryId AS NeedCategory)
+),
+-- Graph: what this shopper already ordered
+owned AS (
+  SELECT * FROM GRAPH_TABLE(TheLookGraph
+    MATCH (:User {{UserId: @user}})-[:Placed]->(:PurchaseOrder)-[:ContainsItem]->(p:Product)
+    RETURN DISTINCT p.ProductId AS ProductId)
+)
+SELECT n.Need, p.ProductId, p.Name, b.Name AS Brand, n.NeedCategory AS Category,
+       p.RetailPrice AS Price, p.AvailableQuantity AS Stock, 1 - p.Distance / 1.3 AS Score
+FROM needs n
+CROSS JOIN UNNEST(ARRAY(
+  -- Vector search in one category: mostly the need, and a little the question
+  SELECT AS STRUCT ProductId, Name, BrandId, RetailPrice, AvailableQuantity,
+         COSINE_DISTANCE(Embedding, n.NeedVector)
+         + 0.3 * COSINE_DISTANCE(Embedding, @vector) AS Distance
+  FROM Products
+  WHERE CategoryId = n.NeedCategory AND Embedding IS NOT NULL
+        AND ProductId NOT IN (SELECT ProductId FROM owned){where}
+  ORDER BY Distance, ProductId
+  LIMIT @per_need)) AS p
+LEFT JOIN Brands b ON b.BrandId = p.BrandId
+ORDER BY n.Position, n.NeedCategory DESC, p.Distance, p.ProductId""", params, types
 
 
 ALSO_ORDERED = """GRAPH TheLookGraph

@@ -4,10 +4,12 @@ A demo web app to compare search types on the Spanner database `thelook`. Next t
 
 | Mode | What it does |
 |---|---|
+| Auto | Chooses Shop by event, Hybrid + graph or Hybrid, and shows why |
 | Text | Finds words in the product name |
 | Vector | Finds products with a similar meaning |
 | Hybrid | Combines both lists by position |
 | Hybrid + graph | Also moves up brands and categories the shopper ordered, and popular products |
+| Shop by event | The graph knows what an event needs, such as a ski trip. Finds products for each need |
 
 "Also ordered" under a result runs a pure graph query.
 
@@ -95,3 +97,5 @@ The app has no login and listens only on your own machine. On Cloud Run, Google 
 ## Set up the search data again
 
 This is already done for `thelook`. For a new database: run `spanner/thelook_graph.sql`, load the data, add the columns and text index from `spanner/search_indexes.sql`, run `python load_embeddings.py`, then create the vector index.
+
+Shop by event also needs `spanner/events.sql`, then `python load_events.py`. This is not done yet for `thelook`. Until then, event searches return an error.

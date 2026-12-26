@@ -1,10 +1,12 @@
-"""Reads filters from a plain question with simple rules: price, department, product type, stock.
+"""Reads filters from a plain question with simple rules: price, department, product type, stock, event.
 
 Example: "warm red coat for women under 50 dolar" gives the words "warm red coat",
 the department Women, the coat and jacket categories, and a maximum price of 50.
 """
 import re
 from difflib import SequenceMatcher
+
+import events
 
 NUM = r"\$?\s*(\d[\d,]*(?:\.\d+)?)\s*(?:\$|usd\b|dollars\b)?"
 MONEY = r"(?:\$\s*(\d[\d,]*(?:\.\d+)?)|(\d[\d,]*(?:\.\d+)?)\s*(?:\$|usd\b|dollars\b))"
@@ -91,4 +93,5 @@ def read(question):
     meaning = re.sub(r"\s+", " ", text).strip(" ,.;:?!-")
     words = meaning if department == "Any" else re.sub(WOMEN if women else MEN, " ", meaning)
     return {"meaning": meaning, "keywords": re.findall(r"\w+", words), "department": department,
-            "in_stock": in_stock, "categories": categories(meaning), **found}
+            "in_stock": in_stock, "categories": categories(meaning),
+            "event": events.find(meaning), **found}
