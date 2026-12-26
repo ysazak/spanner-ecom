@@ -143,7 +143,7 @@ def steps(tree, stats, mode):
         texts["vector"] = ("Vector search for each need", "Finds the closest products for every need of the event.")
         texts["rank"] = ("Group and add details", "Removes products the shopper has, and adds brand and price.")
     if mode == "commerce":
-        texts["rank"] = ("Read the product details", "Google returns only product IDs. Spanner adds name, brand and price.")
+        texts["rank"] = ("Read the product details", "AI Commerce Search returns only product IDs. Spanner adds name, brand and price.")
     if mode in ("text", "vector"):
         texts["merge"] = ("Score the results", "Gives each product a score from its position.")
     result = [{"key": k, "title": t, "text": d, "ms": round(ms[k], 2), "rows_out": out_rows.get(k),
