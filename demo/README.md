@@ -13,6 +13,8 @@ A demo web app to compare search types on the Spanner database `thelook`. Next t
 
 If a question has an event and a product type ("jacket for skiing"), the app searches only that type and prefers what the event needs.
 
+**Example questions** on the page fills the search box with a ready question. The list is in `static/examples.json`.
+
 "Also ordered" under a result runs a pure graph query.
 
 ## Run in Google Cloud Shell
