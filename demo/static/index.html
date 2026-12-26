@@ -271,7 +271,7 @@ function show(data, title, related) {
     const g = u.google;
     if (g) {
       $("understood").append(el("span", "auto", [`Searched with AI Commerce Search. ${num(g.total)} products found.`, g.corrected && `Spelling corrected to "${g.corrected}".`, g.expanded && "Related products were added, because few products matched.",
-        mode() === "vector" || mode() === "hybrid" ? "Vector and Hybrid are the same here: Google has no separate vector search." : mode() === "text" ? "Text means: no related products are added. Google has no pure text search." : ""].filter(Boolean).join(" ")));
+        mode() === "vector" || mode() === "hybrid" ? "Vector and Hybrid are the same here: AI Commerce Search has no separate vector search." : mode() === "text" ? "Text means: no related products are added. AI Commerce Search has no pure text search." : ""].filter(Boolean).join(" ")));
     } else if (onlySpanner(u)) $("understood").append(el("span", "auto", "Searched with Spanner, because AI Commerce Search has no graph."));
     if (u.note) $("understood").append(el("span", "err", u.note));
   }
@@ -287,7 +287,7 @@ function show(data, title, related) {
 }
 const time = v => (Math.abs(v) >= 10 ? Math.round(v) : v.toFixed(1)) + " ms";
 function timingRows() {
-  const where = { app: "App", network: "Network", spanner: "Spanner", gemini: "Gemini", commerce: "Google" }; let at = 0;
+  const where = { app: "App", network: "Network", spanner: "Spanner", gemini: "Gemini", commerce: "AI Commerce Search" }; let at = 0;
   const all = current.timing.reduce((a, t) => a + t.ms, 0) || 1;
   $("timing").replaceChildren(...current.timing.map(t => {
     const tr = el("tr"), cell = el("td"), track = el("div", "track"), bar = el("i", t.key ? "k-" + t.key : "");
