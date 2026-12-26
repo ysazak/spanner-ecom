@@ -1,0 +1,367 @@
+[
+ {
+  "id": "wedding",
+  "name": "Wedding guest",
+  "phrases": [
+   "what to wear to a wedding",
+   "wedding guest outfit",
+   "going to a friend's marriage ceremony",
+   "black tie formal event",
+   "beach wedding outfit",
+   "wedding"
+  ],
+  "needs": [
+   {
+    "need": "Main outfit",
+    "text": "elegant formal wedding guest outfit",
+    "women": "Dresses",
+    "men": "Suits & Sport Coats"
+   },
+   {
+    "need": "Jacket or shirt",
+    "text": "elegant dressy formal",
+    "women": "Blazers & Jackets",
+    "men": "Tops & Tees"
+   },
+   {
+    "need": "Accessory",
+    "text": "elegant formal silk scarf tie clutch",
+    "women": "Accessories",
+    "men": "Accessories"
+   },
+   {
+    "need": "Socks or hosiery",
+    "text": "sheer dress socks tights",
+    "women": "Socks & Hosiery",
+    "men": "Socks"
+   }
+  ]
+ },
+ {
+  "id": "interview",
+  "name": "Job interview",
+  "phrases": [
+   "job interview outfit",
+   "first day at a new office job",
+   "business meeting clothes",
+   "what to wear to an interview"
+  ],
+  "needs": [
+   {
+    "need": "Suit or jacket",
+    "text": "business suit blazer",
+    "women": "Blazers & Jackets",
+    "men": "Suits & Sport Coats"
+   },
+   {
+    "need": "Shirt or blouse",
+    "text": "button down business dress shirt blouse",
+    "women": "Tops & Tees",
+    "men": "Tops & Tees"
+   },
+   {
+    "need": "Trousers",
+    "text": "dress pants business trousers",
+    "women": "Pants & Capris",
+    "men": "Pants"
+   },
+   {
+    "need": "Accessory",
+    "text": "leather belt",
+    "women": "Accessories",
+    "men": "Accessories"
+   }
+  ]
+ },
+ {
+  "id": "ski",
+  "name": "Ski trip",
+  "phrases": [
+   "ski trip",
+   "skiing holiday in the mountains",
+   "snowboarding",
+   "winter trip to the Alps",
+   "going to a ski resort"
+  ],
+  "needs": [
+   {
+    "need": "Warm jacket",
+    "text": "waterproof insulated ski snow jacket",
+    "women": "Outerwear & Coats",
+    "men": "Outerwear & Coats"
+   },
+   {
+    "need": "Base layer",
+    "text": "thermal long underwear base layer",
+    "women": "Sleep & Lounge",
+    "men": "Underwear"
+   },
+   {
+    "need": "Fleece or sweater",
+    "text": "warm fleece wool sweater",
+    "women": "Sweaters",
+    "men": "Sweaters"
+   },
+   {
+    "need": "Gloves, hat or scarf",
+    "text": "warm winter gloves beanie scarf",
+    "women": "Accessories",
+    "men": "Accessories"
+   },
+   {
+    "need": "Warm socks",
+    "text": "ski wool thermal socks",
+    "women": "Socks & Hosiery",
+    "men": "Socks"
+   }
+  ]
+ },
+ {
+  "id": "beach",
+  "name": "Beach holiday",
+  "phrases": [
+   "beach holiday",
+   "summer vacation by the sea",
+   "trip to a tropical island",
+   "pool party",
+   "going swimming at the seaside"
+  ],
+  "needs": [
+   {
+    "need": "Swimwear",
+    "text": "swimsuit board shorts",
+    "women": "Swim",
+    "men": "Swim"
+   },
+   {
+    "need": "Shorts",
+    "text": "light summer beach shorts",
+    "women": "Shorts",
+    "men": "Shorts"
+   },
+   {
+    "need": "Light top",
+    "text": "sleeveless summer tank top",
+    "women": "Tops & Tees",
+    "men": "Tops & Tees"
+   },
+   {
+    "need": "Hat or sunglasses",
+    "text": "sun hat sunglasses",
+    "women": "Accessories",
+    "men": "Accessories"
+   }
+  ]
+ },
+ {
+  "id": "running",
+  "name": "Running",
+  "phrases": [
+   "running",
+   "training for a marathon",
+   "jogging in the morning",
+   "going for a run"
+  ],
+  "needs": [
+   {
+    "need": "Running top",
+    "text": "running shirt moisture wicking",
+    "women": "Active",
+    "men": "Active"
+   },
+   {
+    "need": "Running shorts",
+    "text": "running shorts",
+    "women": "Shorts",
+    "men": "Shorts"
+   },
+   {
+    "need": "Running socks",
+    "text": "running athletic socks",
+    "women": "Socks & Hosiery",
+    "men": "Socks"
+   },
+   {
+    "need": "Sports underwear",
+    "text": "sports bra athletic compression brief",
+    "women": "Intimates",
+    "men": "Underwear"
+   }
+  ]
+ },
+ {
+  "id": "gym",
+  "name": "Gym workout",
+  "phrases": [
+   "gym workout",
+   "fitness training",
+   "weight lifting",
+   "exercise class",
+   "gym clothes"
+  ],
+  "needs": [
+   {
+    "need": "Workout clothes",
+    "text": "gym training workout",
+    "women": "Active",
+    "men": "Active"
+   },
+   {
+    "need": "Hoodie",
+    "text": "zip hoodie sweatshirt",
+    "women": "Fashion Hoodies & Sweatshirts",
+    "men": "Fashion Hoodies & Sweatshirts"
+   },
+   {
+    "need": "Sports underwear",
+    "text": "sports bra athletic compression brief",
+    "women": "Intimates",
+    "men": "Underwear"
+   },
+   {
+    "need": "Sports socks",
+    "text": "athletic crew socks",
+    "women": "Socks & Hosiery",
+    "men": "Socks"
+   }
+  ]
+ },
+ {
+  "id": "yoga",
+  "name": "Yoga",
+  "phrases": [
+   "yoga class",
+   "pilates",
+   "stretching and meditation"
+  ],
+  "needs": [
+   {
+    "need": "Yoga clothes",
+    "text": "yoga pants top",
+    "women": "Active",
+    "men": "Active"
+   },
+   {
+    "need": "Leggings or loose pants",
+    "text": "stretch yoga leggings",
+    "women": "Leggings",
+    "men": "Pants"
+   },
+   {
+    "need": "Light top",
+    "text": "soft cotton tank top",
+    "women": "Tops & Tees",
+    "men": "Tops & Tees"
+   }
+  ]
+ },
+ {
+  "id": "hiking",
+  "name": "Hiking and camping",
+  "phrases": [
+   "hiking trip",
+   "camping in the forest",
+   "trekking in the mountains",
+   "outdoor adventure in nature"
+  ],
+  "needs": [
+   {
+    "need": "Rain or wind jacket",
+    "text": "waterproof rain shell windbreaker",
+    "women": "Outerwear & Coats",
+    "men": "Outerwear & Coats"
+   },
+   {
+    "need": "Outdoor trousers",
+    "text": "hiking cargo convertible pants",
+    "women": "Pants & Capris",
+    "men": "Pants"
+   },
+   {
+    "need": "Fleece or sweater",
+    "text": "fleece pullover",
+    "women": "Fashion Hoodies & Sweatshirts",
+    "men": "Fashion Hoodies & Sweatshirts"
+   },
+   {
+    "need": "Hiking socks",
+    "text": "hiking wool outdoor socks",
+    "women": "Socks & Hosiery",
+    "men": "Socks"
+   },
+   {
+    "need": "Hat or gloves",
+    "text": "outdoor hat gloves",
+    "women": "Accessories",
+    "men": "Accessories"
+   }
+  ]
+ },
+ {
+  "id": "party",
+  "name": "Party",
+  "phrases": [
+   "birthday party",
+   "night out in a club",
+   "date night",
+   "new year's eve party",
+   "going dancing"
+  ],
+  "needs": [
+   {
+    "need": "Main outfit",
+    "text": "cocktail party sequin going out",
+    "women": "Dresses",
+    "men": "Tops & Tees"
+   },
+   {
+    "need": "Jacket",
+    "text": "stylish leather jacket blazer",
+    "women": "Blazers & Jackets",
+    "men": "Suits & Sport Coats"
+   },
+   {
+    "need": "Jeans",
+    "text": "slim skinny dark jeans",
+    "women": "Jeans",
+    "men": "Jeans"
+   },
+   {
+    "need": "Accessory",
+    "text": "statement fashion accessory",
+    "women": "Accessories",
+    "men": "Accessories"
+   }
+  ]
+ },
+ {
+  "id": "home",
+  "name": "Cosy night at home",
+  "phrases": [
+   "cosy night at home",
+   "movie night on the sofa",
+   "sleepover",
+   "relaxing at home on a lazy sunday"
+  ],
+  "needs": [
+   {
+    "need": "Pajamas or robe",
+    "text": "soft cozy pajama set robe",
+    "women": "Sleep & Lounge",
+    "men": "Sleep & Lounge"
+   },
+   {
+    "need": "Hoodie",
+    "text": "soft comfortable hoodie",
+    "women": "Fashion Hoodies & Sweatshirts",
+    "men": "Fashion Hoodies & Sweatshirts"
+   },
+   {
+    "need": "Warm socks",
+    "text": "cozy fuzzy slipper socks",
+    "women": "Socks & Hosiery",
+    "men": "Socks"
+   }
+  ]
+ }
+]

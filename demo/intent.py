@@ -1,7 +1,7 @@
-"""Reads filters from a plain question with simple rules: price, department, product type, stock.
+"""Reads filters from a plain question with simple rules: price, department and stock.
 
 Example: "warm red coat for women under 50 dolar" gives the words "warm red coat",
-the department Women, the coat and jacket categories, and a maximum price of 50.
+the department Women and a maximum price of 50. Events and product types come from knowledge.py.
 """
 import re
 from difflib import SequenceMatcher
@@ -10,28 +10,6 @@ NUM = r"\$?\s*(\d[\d,]*(?:\.\d+)?)\s*(?:\$|usd\b|dollars\b)?"
 MONEY = r"(?:\$\s*(\d[\d,]*(?:\.\d+)?)|(\d[\d,]*(?:\.\d+)?)\s*(?:\$|usd\b|dollars\b))"
 WOMEN = r"\b(?:women|woman|womens|ladies|lady|female|girls?|wife|mom|mother|girlfriend|her)\b"
 MEN = r"\b(?:men|man|mens|male|guys?|boys?|husband|dad|father|boyfriend|him)\b"
-# Product words -> categories, without the department. "Coat" and "jacket" share their categories.
-TYPES = {
-    r"coats?|jackets?|parkas?|outerwear|blazers?": ["Outerwear & Coats", "Blazers & Jackets"],
-    r"jeans?": ["Jeans"],
-    r"dress|dresses|gowns?": ["Dresses"],
-    r"skirts?": ["Skirts"],
-    r"leggings?": ["Leggings"],
-    r"socks?|stockings?|tights": ["Socks", "Socks & Hosiery"],
-    r"hoodies?|sweatshirts?": ["Fashion Hoodies & Sweatshirts"],
-    r"sweaters?|cardigans?|pullovers?": ["Sweaters"],
-    r"swimsuits?|bikinis?|swimwear|swim": ["Swim"],
-    r"pajamas?|pyjamas?|nightgowns?|robes?": ["Sleep & Lounge"],
-    r"gloves?|scarf|scarves|belts?|hats?|sunglasses|wallets?": ["Accessories"],
-    r"shorts": ["Shorts"],
-    r"pants|trousers|chinos?": ["Pants", "Pants & Capris"],
-}
-
-
-def categories(text):
-    """The categories for the product in the text. Empty if it names no type, or more than one."""
-    found = [names for words, names in TYPES.items() if re.search(rf"\b(?:{words})\b", text)]
-    return found[0] if len(found) == 1 else []
 
 
 def _number(text):
@@ -91,4 +69,4 @@ def read(question):
     meaning = re.sub(r"\s+", " ", text).strip(" ,.;:?!-")
     words = meaning if department == "Any" else re.sub(WOMEN if women else MEN, " ", meaning)
     return {"meaning": meaning, "keywords": re.findall(r"\w+", words), "department": department,
-            "in_stock": in_stock, "categories": categories(meaning), **found}
+            "in_stock": in_stock, **found}

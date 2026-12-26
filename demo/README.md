@@ -4,10 +4,16 @@ A demo web app to compare search types on the Spanner database `thelook`. Next t
 
 | Mode | What it does |
 |---|---|
+| Auto | Chooses Shop by event, Hybrid + graph or Hybrid, and shows why |
+| Auto | Chooses Shop by event, Hybrid + graph or Hybrid, and shows why |
 | Text | Finds words in the product name |
 | Vector | Finds products with a similar meaning |
 | Hybrid | Combines both lists by position |
 | Hybrid + graph | Also moves up brands and categories the shopper ordered, and popular products |
+| Shop by event | Finds products for each need of an event, such as a ski trip |
+
+If a question has an event and a product type ("jacket for skiing"), the app searches only that type and prefers what the event needs.
+| Shop by event | The graph knows what an event needs, such as a ski trip. Finds products for each need |
 
 "Also ordered" under a result runs a pure graph query.
 
@@ -33,6 +39,14 @@ gcloud auth application-default login
 ```
 
 The first start downloads the embedding model (83 MB).
+
+## Gemini decision model
+
+Auto mode uses simple rules first. If they are unsure about the event, the app asks `gemini-decision-2` on Google Cloud. The model chooses between the closest events, and says if the shopper's taste matters. After 1 second, or after an error, the search goes on with the rules.
+
+It needs the API `aiplatform.googleapis.com` and the role `roles/aiplatform.user`; `deploy.sh` sets up both. The model is a preview version and each call costs money. `DECISION_LOCATION` is `eu` by default; `us`, `global` and `off` also work.
+
+To compare rules and Gemini on the test questions: `python compare_deciders.py`.
 
 ## Claude (optional)
 
@@ -64,7 +78,7 @@ Needs billing on the project. In Cloud Shell:
 ./deploy.sh
 ```
 
-The script creates a private service `thelook-search` in `europe-west4`. The app can only read the Spanner database. The Claude key is stored in Secret Manager. To open the app:
+The script creates a private service `thelook-search` in `europe-west4`. The app can only read the Spanner database and use Gemini. The Claude key is stored in Secret Manager. To open the app:
 
 ```bash
 gcloud run services proxy thelook-search --region=europe-west4 --port=8080
@@ -86,6 +100,29 @@ Run once, after `./deploy.sh`:
 
 Then add the variable that the script prints in GitHub. From then on, each merge to `main` that changes `demo/` is tested and deployed by `.github/workflows/demo.yml`.
 
+## Built for large scale
+
+| Part | How |
+|---|---|
+| Events and product words | Rows in Spanner, not code. Change `data/*.json`, run `load_knowledge.py`. The app sees changes within 5 minutes |
+| Finding the event | By meaning, in memory. No extra database call |
+| Search | Text and vector indexes. Every list has a fixed limit |
+| Popularity | Calculated in advance. Run `load_popularity.py` daily |
+| Past orders | Reads one row, remembered for 5 minutes |
+| Execution plan | Only when the request has `"details": true`. Real shops should leave it out |
+| App copies | No local state. `MAX_INSTANCES=50 MIN_INSTANCES=2 ./deploy.sh` changes the limits |
+
+Before real traffic: move from the free Spanner instance to a paid one with autoscaling, run a load test, and move popularity to a scheduled job.
+
+## Tests
+
+```bash
+docker run -d -p 9020:9020 gcr.io/cloud-spanner-emulator/emulator
+SPANNER_API=http://localhost:9020/v1/ python -m unittest
+```
+
+`test_quality.py` checks how often the app understands the questions in `data/test_questions.json`. Add real shopper questions there.
+
 ## Settings
 
 `SPANNER_PROJECT`, `SPANNER_INSTANCE`, `SPANNER_DATABASE`, `PORT` and `MODEL_DIR` are optional environment variables.
@@ -94,4 +131,6 @@ The app has no login and listens only on your own machine. On Cloud Run, Google 
 
 ## Set up the search data again
 
-This is already done for `thelook`. For a new database: run `spanner/thelook_graph.sql`, load the data, add the columns and text index from `spanner/search_indexes.sql`, run `python load_embeddings.py`, then create the vector index.
+For a new database: run `spanner/thelook_graph.sql`, load the data, add the columns and text index from `spanner/search_indexes.sql`, run `python load_embeddings.py`, create the vector index, run `spanner/search_knowledge.sql`, then `python load_knowledge.py` and `python load_popularity.py`.
+
+Shop by event also needs `spanner/events.sql`, then `python load_events.py`. This is not done yet for `thelook`. Until then, event searches return an error.

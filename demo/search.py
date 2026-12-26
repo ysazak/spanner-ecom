@@ -1,11 +1,31 @@
 """Builds the search SQL for each mode. All user input goes in as query parameters."""
 import re
 
-MODES = ("text", "vector", "hybrid", "graph")
+MODES = {"text": "Text", "vector": "Vector", "hybrid": "Hybrid", "graph": "Hybrid + graph",
+         "event": "Shop by event"}
 CANDIDATES = 100
+NEED_CANDIDATES = 12  # Per need. More than shown, because owned products are removed later.
 RESULTS = 20
 STOPWORDS = set("a an and any are at by can do for from i in is it me my need of on or some that "
-                "the to under want with something looking find show".split())
+                "the to under want with something looking find show women men".split())
+
+
+def choose(event, has_product_type, orders, weight=1.0, personal=None):
+    """Auto mode. Returns (mode, reason). Two separate decisions: event groups, personal order.
+
+    personal: probability from the decision model that the shopper's taste matters, if it was asked.
+    """
+    if event and not has_product_type:
+        return "event", f"The question is about an event ({event}) and names no product type."
+    if orders is None:
+        return "hybrid", "No shopper is given, so the graph has nothing personal to add."
+    if not orders:
+        return "hybrid", "This shopper has no orders, so the graph has nothing personal to add."
+    if not weight:
+        return "hybrid", "The graph weight is 0."
+    if personal is not None and personal < 0.4:
+        return "hybrid", "The request is exact, so the shopper's taste would not help."
+    return "graph", "This shopper has past orders, so the graph can personalise the order."
 
 
 def to_text_query(text):
@@ -32,6 +52,14 @@ def _filters(f, params, types):
     return "".join(f"\n        AND {c}" for c in out)
 
 
+def _nearest(vector, exact):
+    if exact:
+        return "Products", f"COSINE_DISTANCE(Embedding, {vector})"
+    return ("Products@{FORCE_INDEX=ProductEmbeddingIndex}",
+            f"APPROX_COSINE_DISTANCE(Embedding, {vector},\n"
+            "        options => JSON '{\"num_leaves_to_search\": 20}')")
+
+
 def build(mode, text_query, vector, filters, user_id=None, weight=1.0, exact=False):
     params, types, branches = {}, {}, []
     where = _filters(filters, params, types)
@@ -48,12 +76,7 @@ def build(mode, text_query, vector, filters, user_id=None, weight=1.0, exact=Fal
     if mode != "text":
         params["vector"] = vector
         types["vector"] = {"code": "ARRAY", "arrayElementType": {"code": "FLOAT32"}}
-        if exact:
-            table, order = "Products", "COSINE_DISTANCE(Embedding, @vector)"
-        else:
-            table = "Products@{FORCE_INDEX=ProductEmbeddingIndex}"
-            order = ("APPROX_COSINE_DISTANCE(Embedding, @vector,\n"
-                     "        options => JSON '{\"num_leaves_to_search\": 20}')")
+        table, order = _nearest("@vector", exact)
         branches.append(f"""    -- Vector search: products with a similar meaning
     SELECT ProductId, CAST(NULL AS INT64) AS TextPos, Pos + 1 AS VectorPos
     FROM UNNEST(ARRAY(
@@ -86,50 +109,74 @@ LEFT JOIN Brands b ON b.BrandId = p.BrandId"""
     params["user"] = None if user_id is None else str(user_id)
     types["user"] = {"code": "INT64"}
     return f"""{sql},
--- Graph: brands this shopper ordered
-shopper_brands AS (
+-- Graph: products this shopper ordered, read once. Brand and category are on the product.
+history AS (
   SELECT * FROM GRAPH_TABLE(TheLookGraph
-    MATCH (:User {{UserId: @user}})-[:Placed]->(:PurchaseOrder)
-          -[:ContainsItem]->(:Product)-[:MadeBy]->(b:Brand)
-    RETURN b.BrandId AS BrandId, COUNT(*) AS Items GROUP BY BrandId)
+    MATCH (:User {{UserId: @user}})-[:Placed]->(:PurchaseOrder)-[:ContainsItem]->(p:Product)
+    RETURN p.BrandId AS BrandId, p.CategoryId AS CategoryId)
 ),
--- Graph: categories this shopper ordered
-shopper_categories AS (
-  SELECT * FROM GRAPH_TABLE(TheLookGraph
-    MATCH (:User {{UserId: @user}})-[:Placed]->(:PurchaseOrder)
-          -[:ContainsItem]->(:Product)-[:InCategory]->(k:Category)
-    RETURN k.CategoryId AS CategoryId, COUNT(*) AS Items GROUP BY CategoryId)
-),
--- Graph: how many shoppers bought and kept each candidate
-popularity AS (
-  SELECT g.ProductId, COUNT(DISTINCT g.Buyer) AS Buyers
-  FROM candidates c
-  JOIN GRAPH_TABLE(TheLookGraph
-    MATCH (p:Product)<-[:ContainsItem]-(o:PurchaseOrder)<-[:Placed]-(u:User)
-    WHERE o.Status NOT IN ('Cancelled', 'Returned')
-    RETURN p.ProductId AS ProductId, u.UserId AS Buyer) g ON g.ProductId = c.ProductId
-  GROUP BY g.ProductId
-)
+shopper_brands AS (SELECT BrandId, COUNT(*) AS Items FROM history GROUP BY BrandId),
+shopper_categories AS (SELECT CategoryId, COUNT(*) AS Items FROM history GROUP BY CategoryId)
 SELECT {columns},
        IFNULL(sb.Items, 0) AS BrandItems, IFNULL(sc.Items, 0) AS CategoryItems,
-       IFNULL(pop.Buyers, 0) AS Buyers,
+       IFNULL(p.Buyers, 0) AS Buyers,
        c.SearchScore + @weight * (
          IF(sb.Items IS NULL, 0, 0.010) + IF(sc.Items IS NULL, 0, 0.005)
-         + 0.0003 * LEAST(IFNULL(pop.Buyers, 0), 10)) AS Score
+         + 0.0003 * LEAST(IFNULL(p.Buyers, 0), 10)) AS Score
 {joins}
 LEFT JOIN shopper_brands sb ON sb.BrandId = p.BrandId
 LEFT JOIN shopper_categories sc ON sc.CategoryId = p.CategoryId
-LEFT JOIN popularity pop ON pop.ProductId = p.ProductId
 ORDER BY Score DESC, p.ProductId
 LIMIT {RESULTS}""", params, types
 
 
-ALSO_ORDERED = """GRAPH TheLookGraph
-MATCH (a:Product {ProductId: @product})<-[:ContainsItem]-(:PurchaseOrder)<-[:Placed]-(u:User)
-      -[:Placed]->(:PurchaseOrder)-[:ContainsItem]->(x:Product)-[:InCategory]->(k:Category)
-WHERE x.ProductId <> a.ProductId
-RETURN x.ProductId AS ProductId, x.Name AS Name, k.CategoryId AS Category,
-       x.RetailPrice AS Price, COUNT(DISTINCT u.UserId) AS SharedShoppers
-GROUP BY ProductId, Name, Category, Price
+def build_event(needs, filters, user_id=None, exact=False):
+    """One small vector search per need, so the time does not grow with the size of a category.
+
+    needs: list of (category, vector). The result has the position of the need in this list.
+    """
+    params, types, branches = {"user": None if user_id is None else str(user_id)}, {"user": {"code": "INT64"}}, []
+    where = _filters({**filters, "department": None, "categories": None}, params, types)
+    for i, (category, vector) in enumerate(needs):
+        params |= {f"category{i}": category, f"vector{i}": vector}
+        types |= {f"category{i}": {"code": "STRING"},
+                  f"vector{i}": {"code": "ARRAY", "arrayElementType": {"code": "FLOAT32"}}}
+        table, order = _nearest(f"@vector{i}", exact)
+        branches.append(f"""  SELECT {i} AS NeedIndex, ProductId, Pos
+  FROM UNNEST(ARRAY(
+      SELECT ProductId FROM {table}
+      WHERE Embedding IS NOT NULL
+        AND CategoryId = @category{i}{where}
+      ORDER BY {order}
+      LIMIT {NEED_CANDIDATES})) AS ProductId WITH OFFSET AS Pos""")
+    union = "\n  UNION ALL\n".join(branches)
+    return f"""WITH candidates AS (
+  -- One vector search for each need of the event
+{union}
+),
+-- Graph: what this shopper already ordered
+owned AS (
+  SELECT * FROM GRAPH_TABLE(TheLookGraph
+    MATCH (:User {{UserId: @user}})-[:Placed]->(:PurchaseOrder)-[:ContainsItem]->(p:Product)
+    RETURN p.ProductId AS ProductId, COUNT(*) AS Items GROUP BY ProductId)
+)
+SELECT c.NeedIndex, p.ProductId, p.Name, b.Name AS Brand, p.CategoryId AS Category,
+       p.RetailPrice AS Price, p.AvailableQuantity AS Stock, IFNULL(p.Buyers, 0) AS Buyers
+FROM candidates c
+JOIN Products p ON p.ProductId = c.ProductId
+LEFT JOIN Brands b ON b.BrandId = p.BrandId
+LEFT JOIN owned o ON o.ProductId = c.ProductId
+WHERE o.ProductId IS NULL
+ORDER BY c.NeedIndex, c.Pos""", params, types
+
+
+ALSO_ORDERED = """SELECT * FROM GRAPH_TABLE(TheLookGraph
+  MATCH (a:Product {ProductId: @product})<-[:ContainsItem]-(:PurchaseOrder)<-[:Placed]-(u:User)
+        -[:Placed]->(:PurchaseOrder)-[:ContainsItem]->(x:Product)
+  WHERE x.ProductId <> a.ProductId
+  RETURN x.ProductId AS ProductId, x.Name AS Name, x.CategoryId AS Category,
+         x.RetailPrice AS Price, COUNT(DISTINCT u.UserId) AS SharedShoppers
+  GROUP BY ProductId, Name, Category, Price
+)
 ORDER BY SharedShoppers DESC, ProductId
 LIMIT 20"""

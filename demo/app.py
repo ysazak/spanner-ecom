@@ -1,18 +1,25 @@
 """Demo: text, vector, hybrid and graph search on Spanner, with the execution plan."""
 import os
+import re
 import time
 
+import numpy as np
 from flask import Flask, jsonify, request
 
 import claude
+import decide
 import intent
+import knowledge
 import plan
 import search
+from cache import TTLCache
 from embedder import Embedder
 from spanner import Spanner, SpannerError
 
 app = Flask(__name__, static_folder="static", static_url_path="")
 db, embedder = Spanner(), Embedder()
+known = knowledge.Knowledge(db)
+shoppers = TTLCache(seconds=300, size=100000)
 
 
 class BadInput(Exception):
@@ -51,11 +58,27 @@ def elapsed(start):
     return round((time.perf_counter() - start) * 1000, 2)
 
 
-def run(mode, sql, params, types):
+def has_orders(user):
+    """Reads one row at most, however many orders the shopper has."""
+    return shoppers.get(user, lambda: bool(db.query(
+        "SELECT 1 AS Found FROM Orders WHERE UserId = @user LIMIT 1",
+        {"user": str(user)}, {"user": {"code": "INT64"}})[0]))
+
+
+def mix(first, second, share):
+    """A search vector between two meanings. share is the part of the second one."""
+    v = np.asarray(first) + share * np.asarray(second)
+    return [float(x) for x in v / np.linalg.norm(v)]
+
+
+def run(mode, sql, params, types, details=True):
+    """details=False skips the execution plan, which costs extra time. Real shops should use that."""
+    if not details:
+        return {"rows": db.query(sql, params, types)[0], "timing": []}
     start = time.perf_counter()
     rows, stats = db.query(sql, params, types, profile=True)
     request_ms = elapsed(start)
-    shown = {k: f"[{len(v)} numbers: {v[0]:.4f}, {v[1]:.4f}, ...]" if k == "vector" else v
+    shown = {k: f"[{len(v)} numbers: {v[0]:.4f}, {v[1]:.4f}, ...]" if k.startswith("vector") else v
              for k, v in params.items()}
     tree = plan.build_tree(stats)
     if not tree:
@@ -94,7 +117,7 @@ def index():
 
 @app.get("/api/config")
 def config():
-    return jsonify(claude=claude.available(), models=list(claude.MODELS.items()))
+    return jsonify(gemini=decide.available(), claude=claude.available(), models=list(claude.MODELS.items()))
 
 
 @app.post("/api/search")
@@ -105,12 +128,13 @@ def api_search():
     mode, reader = body.get("mode"), body.get("reader")
     if not question:
         raise BadInput("Type what you want to find.")
-    if mode not in search.MODES:
+    if mode != "auto" and mode not in search.MODES:
         raise BadInput("Unknown search mode.")
     filters = {"in_stock": bool(body.get("in_stock")), "department": body.get("department"),
                "min_price": None, "categories": [], "max_price": number(body.get("max_price"), "Max price")}
     user = number(body.get("user"), "Shopper ID", int, 1, 2**62)
     weight = number(body.get("weight"), "Graph weight", float, 0, 5)
+    weight = 1.0 if weight is None else weight
 
     step, found, note, timing = time.perf_counter(), None, None, []
     if reader in claude.MODELS:
@@ -127,25 +151,98 @@ def api_search():
         if filters["max_price"] is None:
             filters["max_price"] = found["max_price"]
         filters["min_price"] = found["min_price"]
-        filters["categories"] = found["categories"]
         filters["in_stock"] = filters["in_stock"] or bool(found.get("in_stock"))
         timing.append({"title": "Understand the question", "ms": elapsed(step), "where": "app"})
     meaning = found["meaning"] if found else question
     text_query = search.to_text_query(" ".join(found["keywords"]) if found else question)
-    if not meaning or (mode != "vector" and not text_query):
+    if not meaning or (mode in ("text", "hybrid", "graph") and not text_query):
         raise BadInput("Add at least one product word, for example: coat under 50 dollars.")
 
-    vector = None
-    if mode != "text":
+    orders = has_orders(user) if mode == "auto" and user is not None else None
+    candidates, event, vector, decision, decided_by = [], None, None, None, "Rules"
+    if found or mode != "text":
         step = time.perf_counter()
-        vector = [float(x) for x in embedder.embed([meaning])[0]]
-        timing.append({"title": "Create the embedding", "ms": elapsed(step), "where": "app"})
-    result = run(mode, *search.build(mode, text_query, vector, filters, user,
-                                     1.0 if weight is None else weight, bool(body.get("exact"))))
+        facts = known.get()
+        if found:
+            words = found.get("product_types")
+            filters["categories"] = knowledge.categories(
+                facts, re.findall(r"\w+", meaning) if words is None else words)
+        about = (found or {}).get("occasion") or knowledge.without_types(facts, meaning)
+        vector, about_vector = embedder.embed([meaning, about])
+        if found or mode == "event":
+            candidates = knowledge.closest(facts, about_vector)
+            event = knowledge.match(candidates)
+        timing.append({"title": "Find the event and product type", "ms": elapsed(step), "where": "app"})
+        decider = body.get("decider", "unsure")
+        if mode in ("auto", "event") and event_question(decider, candidates):
+            step = time.perf_counter()
+            try:
+                decision = decide.ask(meaning, candidates, bool(orders))
+                if decision.event_probability >= decide.MIN_PROBABILITY:
+                    event = facts.events.get(decision.event_id)
+                    decided_by = f"Gemini, {decision.event_probability:.0%} sure"
+                else:
+                    decided_by = "Rules, because Gemini was not sure"
+            except decide.DecisionError as e:
+                decided_by = f"Rules. {e}"
+            timing.append({"title": "Ask the decision model", "ms": elapsed(step), "where": "gemini"})
+    if mode == "event" and not event:
+        names = [e.name for e in known.get().events.values()][:10]
+        raise BadInput(f"No event found in your question. Examples: {', '.join(names)}." if names
+                       else "No events are loaded. Run load_knowledge.py.")
+    reason = None
+    if mode == "auto":
+        step = time.perf_counter()
+        mode, reason = search.choose(event and event.name, bool(filters["categories"]), orders, weight,
+                                     decision and decision.personal)
+        timing.append({"title": "Decide if the graph is needed", "ms": elapsed(step), "where": "app"})
+        if mode != "event" and not text_query:
+            raise BadInput("Add at least one product word, for example: coat under 50 dollars.")
+
+    exact, used_event = bool(body.get("exact")), None
+    if mode == "event":
+        filters["categories"] = []  # The event decides the categories.
+        needs = [n for n in event.needs if not filters["department"]
+                 or n.category.startswith(filters["department"] + " > ")]
+        query = search.build_event([(n.category, mix(n.vector, vector, 0.3)) for n in needs],
+                                   filters, user, exact)
+        used_event = event.name
+    else:
+        if event and vector is not None and mode != "text":
+            # "Jacket for skiing": only jackets, but closer to what the event needs.
+            need = next((n for n in event.needs if n.category.split(" > ")[1] in filters["categories"]
+                         and n.category.startswith(filters["department"] or "")), None)
+            if need:
+                vector, used_event = mix(vector, need.vector, 0.7), event.name
+                if text_query:  # Also look for the words of the need, such as waterproof and snow.
+                    text_query = search.to_text_query(" ".join([*text_query.split(" OR "), need.text]))
+        query = search.build(mode, text_query, None if mode == "text" else [float(x) for x in vector],
+                             filters, user, weight, exact)
+    result = run(mode, *query, details=bool(body.get("details")))
+    if mode == "event":
+        result["rows"] = group(result["rows"], needs, 4 if filters["department"] else 2)
     understood = {"reader": claude.MODELS.get(reader, "Rules") if found else None, "note": note,
-                  "meaning": meaning, "words": text_query.split(" OR ") if mode != "vector" else [],
-                  "filters": filters}
+                  "meaning": meaning, "words": text_query.split(" OR ") if mode not in ("vector", "event") else [],
+                  "filters": filters, "mode": search.MODES[mode], "reason": reason, "event": used_event,
+                  "decided_by": decided_by if reason else None}
     return finish(result | {"understood": understood}, start, timing)
+
+
+def event_question(decider, candidates):
+    """decider: rules, unsure (ask Gemini only for unclear questions) or always."""
+    return (decide.available() and bool(candidates) and decider != "rules"
+            and (decider == "always" or decide.unsure(candidates)))
+
+
+def group(rows, needs, size):
+    """Keeps the best products of each need, and adds the name of the need."""
+    kept, count = [], {}
+    for r in rows:
+        i = int(r.pop("NeedIndex"))
+        count[i] = count.get(i, 0) + 1
+        if count[i] <= size:
+            kept.append(r | {"Need": needs[i].title})
+    return kept
 
 
 @app.post("/api/also-ordered")
@@ -155,7 +252,7 @@ def api_also_ordered():
     if product is None:
         raise BadInput("Product ID is missing.")
     return finish(run("related", search.ALSO_ORDERED, {"product": str(product)},
-                      {"product": {"code": "INT64"}}), start)
+                      {"product": {"code": "INT64"}}, bool(request.get_json().get("details"))), start)
 
 
 @app.post("/api/explain")

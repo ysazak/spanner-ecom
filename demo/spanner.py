@@ -1,17 +1,19 @@
 """Small Spanner REST client. REST is used because it returns the execution plan as plain JSON."""
 import os
-import queue
+import random
+import threading
 import time
 
-import google.auth
-import google.auth.transport.requests
 import requests
+
+import google_login
 
 DATABASE = "projects/{}/instances/{}/databases/{}".format(
     os.environ.get("SPANNER_PROJECT", "project-573dc2c3-5486-4226-928"),
     os.environ.get("SPANNER_INSTANCE", "ecom-contextual-layer"),
     os.environ.get("SPANNER_DATABASE", "thelook"))
-API = "https://spanner.googleapis.com/v1/"
+API = os.environ.get("SPANNER_API", "https://spanner.googleapis.com/v1/")  # Or the local emulator.
+SESSION_SECONDS = 7 * 24 * 3600  # Google ends a shared session after 28 days.
 
 
 class SpannerError(Exception):
@@ -22,30 +24,16 @@ class SpannerError(Exception):
 
 class Spanner:
     def __init__(self):
-        self._sessions = queue.LifoQueue()
+        self._session, self._session_until, self._lock = None, 0, threading.Lock()
         self._http = requests.Session()
-        self._http.mount("https://", requests.adapters.HTTPAdapter(pool_maxsize=16))
-        self._token = os.environ.get("SPANNER_ACCESS_TOKEN")
-        self._creds = None
+        self._http.mount("https://", requests.adapters.HTTPAdapter(pool_maxsize=64))
 
-    def _headers(self):
-        if self._token:
-            return {"Authorization": f"Bearer {self._token}"}
-        if self._creds is None:
-            self._creds, _ = google.auth.default(
-                scopes=["https://www.googleapis.com/auth/cloud-platform"])
-        if not self._creds.valid:
-            self._creds.refresh(google.auth.transport.requests.Request())
-        headers = {"Authorization": f"Bearer {self._creds.token}"}
-        if getattr(self._creds, "quota_project_id", None):
-            headers["x-goog-user-project"] = self._creds.quota_project_id
-        return headers
-
-    def _post(self, path, body):
-        for attempt in range(6):
-            r = self._http.post(API + path, json=body, headers=self._headers(), timeout=60)
-            if r.status_code in (409, 429, 503) and attempt < 5:
-                time.sleep(0.3 * 2 ** attempt)
+    def _post(self, path, body, timeout=15):
+        for attempt in range(4):
+            r = self._http.post(API + path, json=body, headers=google_login.headers(), timeout=timeout)
+            if r.status_code in (409, 429, 503) and attempt < 3:
+                # A random wait, so that many app copies do not try again at the same moment.
+                time.sleep(random.uniform(0.5, 1) * 0.3 * 2 ** attempt)
                 continue
             if r.ok:
                 return r.json()
@@ -55,33 +43,37 @@ class Spanner:
                 message = r.text[:500]
             raise SpannerError(r.status_code, message)
 
-    def _with_session(self, action, body):
-        try:
-            name = self._sessions.get_nowait()
-        except queue.Empty:
-            name = self._post(DATABASE + "/sessions", {})["name"]
-        try:
-            result = self._post(name + action, body)
-        except SpannerError as e:
-            if e.status == 404 and "Session" in str(e):  # Idle sessions are deleted after 1 hour.
-                name = self._post(DATABASE + "/sessions", {})["name"]
-                result = self._post(name + action, body)
-            else:
-                self._sessions.put(name)
-                raise
-        self._sessions.put(name)
-        return result
+    def _shared_session(self, old=None):
+        """One multiplexed session serves all requests at the same time."""
+        with self._lock:
+            if self._session in (None, old) or time.monotonic() > self._session_until:
+                self._session = self._post(DATABASE + "/sessions", {"session": {"multiplexed": True}})["name"]
+                self._session_until = time.monotonic() + SESSION_SECONDS
+            return self._session
 
-    def query(self, sql, params=None, types=None, profile=False):
+    def query(self, sql, params=None, types=None, profile=False, timeout=15):
         """Returns (rows as dicts, stats). With profile=True, stats has the plan and run numbers."""
         body = {"sql": sql, "params": params or {}, "paramTypes": types or {}}
         if profile:
             body["queryMode"] = "PROFILE"
-        r = self._with_session(":executeSql", body)
+        session = self._shared_session()
+        try:
+            r = self._post(session + ":executeSql", body, timeout)
+        except SpannerError as e:
+            if e.status != 404 or "Session" not in str(e):
+                raise
+            r = self._post(self._shared_session(old=session) + ":executeSql", body, timeout)
         names = [f["name"] for f in r["metadata"]["rowType"].get("fields", [])]
         return [dict(zip(names, row)) for row in r.get("rows", [])], r.get("stats", {})
 
     def update(self, table, columns, rows):
-        self._with_session(":commit", {
-            "singleUseTransaction": {"readWrite": {}},
-            "mutations": [{"update": {"table": table, "columns": columns, "values": rows}}]})
+        self.commit([{"update": {"table": table, "columns": columns, "values": rows}}])
+
+    def commit(self, mutations):
+        """For the load scripts. The app itself only reads."""
+        session = self._post(DATABASE + "/sessions", {})["name"]
+        try:
+            self._post(session + ":commit", {"singleUseTransaction": {"readWrite": {}},
+                                             "mutations": mutations}, timeout=120)
+        finally:
+            self._http.delete(API + session, headers=google_login.headers(), timeout=15)

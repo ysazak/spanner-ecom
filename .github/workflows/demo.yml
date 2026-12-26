@@ -2,10 +2,10 @@ name: Demo app
 
 on:
   pull_request:
-    paths: ["demo/**", ".github/workflows/demo.yml"]
+    paths: ["demo/**", "spanner/**", ".github/workflows/demo.yml"]
   push:
     branches: [main]
-    paths: ["demo/**", ".github/workflows/demo.yml"]
+    paths: ["demo/**", "spanner/**", ".github/workflows/demo.yml"]
   workflow_dispatch:
 
 permissions:
@@ -19,9 +19,22 @@ env:
 jobs:
   test:
     runs-on: ubuntu-latest
+    services:
+      spanner:
+        image: gcr.io/cloud-spanner-emulator/emulator
+        ports: ["9020:9020"]
+    env:
+      SPANNER_API: http://localhost:9020/v1/
     steps:
       - uses: actions/checkout@v4
-      - run: python3 -m unittest
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: demo/requirements.txt
+      - run: pip install -r requirements.txt
+        working-directory: demo
+      - run: python -m unittest
         working-directory: demo
 
   deploy:

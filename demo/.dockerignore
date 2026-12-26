@@ -2,7 +2,9 @@
 __pycache__
 Dockerfile
 deploy.sh
-load_embeddings.py
 README.md
 setup_github_deploy.sh
-test_intent.py
+test_*.py
+load_*.py
+data
+compare_deciders.py

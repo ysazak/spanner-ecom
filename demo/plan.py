@@ -44,7 +44,10 @@ def build_tree(stats):
                 and (text := nodes[link["childIndex"]].get("shortRepresentation", {})
                      .get("description"))]
 
+    visited = set()  # A plan can link to the same step more than once. Count it once.
+
     def visit(i, link):
+        visited.add(i)
         n = nodes[i]
         meta, run = n.get("metadata", {}), n.get("executionStats", {})
         target = meta.get("scan_target", "")
@@ -60,7 +63,7 @@ def build_tree(stats):
             "ms": _ms(run.get("latency")), "cpu_ms": _ms(run.get("cpu_time")),
             "runs": int(run.get("execution_summary", {}).get("num_executions", 0)) or None,
             "main": real_scan or (bool(run) and n["displayName"] in MAIN_STEPS),
-            "children": [visit(j, t) for t, j in children(i)],
+            "children": [visit(j, t) for t, j in children(i) if j not in visited],
         }
 
     return visit(0, "")
@@ -131,11 +134,14 @@ def steps(tree, stats, mode):
         "vector": ("Vector search", "Finds products with a similar meaning and keeps the best 100."),
         "merge": ("Combine the results", "Puts the lists together. A product in both lists gets both scores."),
         "graph": ("Graph lookup", "Follows links from the product to its shoppers, and to their other orders."
-                  if related else "Follows links: what this shopper ordered, and who bought each product."),
+                  if related else "Follows links to find what this shopper ordered before."),
         "rank": ("Sort the results" if related else "Rank and add details",
                  "Sorts by shared shoppers." if related
                  else "Calculates the final score, adds brand and price, and keeps the best 20."),
     }
+    if mode == "event":
+        texts["vector"] = ("Vector search for each need", "Finds the closest products for every need of the event.")
+        texts["rank"] = ("Group and add details", "Removes products the shopper has, and adds brand and price.")
     if mode in ("text", "vector"):
         texts["merge"] = ("Score the results", "Gives each product a score from its position.")
     result = [{"key": k, "title": t, "text": d, "ms": round(ms[k], 2), "rows_out": out_rows.get(k),
