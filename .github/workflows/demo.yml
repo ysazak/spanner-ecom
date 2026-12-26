@@ -1,0 +1,48 @@
+name: Demo app
+
+on:
+  pull_request:
+    paths: ["demo/**", ".github/workflows/demo.yml"]
+  push:
+    branches: [main]
+    paths: ["demo/**", ".github/workflows/demo.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  PROJECT: project-573dc2c3-5486-4226-928
+  REGION: europe-west4
+  SERVICE: thelook-search
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 -m unittest
+        working-directory: demo
+
+  deploy:
+    needs: test
+    # Runs only from main, and only after demo/setup_github_deploy.sh was used.
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && vars.GCP_WIF_PROVIDER != ''
+    runs-on: ubuntu-latest
+    concurrency: deploy-demo
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: google-github-actions/auth@v2
+        with:
+          project_id: ${{ env.PROJECT }}
+          workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
+          service_account: thelook-search-deploy@${{ env.PROJECT }}.iam.gserviceaccount.com
+      - uses: google-github-actions/setup-gcloud@v2
+      # Settings, access and the Claude key stay as demo/deploy.sh made them.
+      - run: >
+          gcloud run deploy "$SERVICE" --source=demo --region="$REGION" --project="$PROJECT" --quiet
+          --service-account="$SERVICE-run@$PROJECT.iam.gserviceaccount.com"
+          --build-service-account="projects/$PROJECT/serviceAccounts/$SERVICE-build@$PROJECT.iam.gserviceaccount.com"

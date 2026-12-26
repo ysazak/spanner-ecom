@@ -52,6 +52,9 @@ if ! gcloud secrets describe "$SECRET" >/dev/null 2>&1; then
     printf %s "$KEY" | gcloud secrets create "$SECRET" --replication-policy=automatic --data-file=-
   fi
   unset KEY
+  if [ -z "${ANTHROPIC_WORKSPACE_ID:-}" ]; then
+    read -rp "Claude workspace ID, wrkspc_... (only if your key needs one, or press Enter): " ANTHROPIC_WORKSPACE_ID
+  fi
 fi
 CLAUDE=(--clear-secrets)
 if gcloud secrets describe "$SECRET" >/dev/null 2>&1; then
@@ -60,12 +63,15 @@ if gcloud secrets describe "$SECRET" >/dev/null 2>&1; then
   CLAUDE=(--set-secrets="ANTHROPIC_API_KEY=$SECRET:latest")
 fi
 
+VARS="SPANNER_PROJECT=$PROJECT,SPANNER_INSTANCE=$INSTANCE,SPANNER_DATABASE=$DATABASE"
+if [ -n "${ANTHROPIC_WORKSPACE_ID:-}" ]; then VARS+=",ANTHROPIC_WORKSPACE_ID=$ANTHROPIC_WORKSPACE_ID"; fi
+
 echo "5/5 Building and deploying (this takes some minutes)"
 gcloud run deploy "$SERVICE" --source=. --region="$REGION" --quiet \
   --service-account="$RUN_SA" \
   --build-service-account="projects/$PROJECT/serviceAccounts/$BUILD_SA" \
   --no-allow-unauthenticated --memory=1Gi --cpu=1 --min-instances=0 --max-instances=1 \
-  --set-env-vars="SPANNER_PROJECT=$PROJECT,SPANNER_INSTANCE=$INSTANCE,SPANNER_DATABASE=$DATABASE" \
+  --update-env-vars="$VARS" \
   "${CLAUDE[@]}"
 gcloud run services add-iam-policy-binding "$SERVICE" --region="$REGION" \
   --member="user:$ME" --role=roles/run.invoker >/dev/null

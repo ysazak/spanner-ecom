@@ -9,6 +9,13 @@ from pydantic import BaseModel, Field, ValidationError
 MODELS = {"claude-opus-5-6": "Opus 5.6", "claude-sonnet-5-6": "Sonnet 5.6",
           "claude-haiku-5-5": "Haiku 5.5"}
 
+CATEGORIES = Literal[
+    "Accessories", "Active", "Blazers & Jackets", "Clothing Sets", "Dresses",
+    "Fashion Hoodies & Sweatshirts", "Intimates", "Jeans", "Jumpsuits & Rompers", "Leggings",
+    "Maternity", "Outerwear & Coats", "Pants", "Pants & Capris", "Plus", "Shorts", "Skirts",
+    "Sleep & Lounge", "Socks", "Socks & Hosiery", "Suits", "Suits & Sport Coats", "Sweaters",
+    "Swim", "Tops & Tees", "Underwear"]
+
 
 class ClaudeError(Exception):
     pass
@@ -20,8 +27,11 @@ class SearchIntent(BaseModel):
     keywords: list[str] = Field(description="2 to 8 single words likely to be in the product name, "
                                             "with useful synonyms. Used for text search.")
     department: Literal["Women", "Men", "Any"]
+    categories: list[CATEGORIES] = Field(description="All categories that can hold the wanted "
+                                                     "product. Empty if you are not sure.")
     min_price: float | None = Field(description="In USD, only if the shopper gave one.")
     max_price: float | None = Field(description="In USD, only if the shopper gave one.")
+    in_stock: bool = Field(description="True only if the shopper asks for products in stock.")
 
 
 def available():
@@ -35,7 +45,10 @@ def _call(model, method, **kwargs):
     if model != "claude-haiku-5-5":  # If a safety check declines, another model answers.
         kwargs.update(betas=["server-side-fallback-2026-07-01"], fallbacks="default")
     try:
-        client = anthropic.Anthropic(timeout=60)
+        # Needed only for API keys that do not belong to one workspace.
+        workspace = os.environ.get("ANTHROPIC_WORKSPACE_ID", "").strip()
+        client = anthropic.Anthropic(
+            timeout=60, default_headers={"anthropic-workspace-id": workspace} if workspace else None)
         response = getattr(client.beta.messages, method)(
             model=model, max_tokens=8000, output_config={"effort": "low"}, **kwargs)
     except anthropic.AuthenticationError:
@@ -45,6 +58,9 @@ def _call(model, method, **kwargs):
     except anthropic.RateLimitError:
         raise ClaudeError("Claude's rate limit is reached. Wait a moment and try again.")
     except anthropic.APIStatusError as e:
+        if "anthropic-workspace-id" in str(e.message):
+            raise ClaudeError("This Claude API key needs a workspace. Set ANTHROPIC_WORKSPACE_ID "
+                              "(it starts with wrkspc_), or use a key made in a workspace.")
         raise ClaudeError(f"Claude returned an error ({e.status_code}): {e.message}")
     except anthropic.APIConnectionError:
         raise ClaudeError("Could not connect to Claude.")
@@ -62,7 +78,8 @@ def understand(question, model):
         model, "parse", output_format=SearchIntent,
         system="You prepare searches for an online clothing shop. Product names are in English. "
                "Turn the shopper's message into search input. If it is not in English, translate. "
-               "Do not add wishes the shopper did not express.",
+               "Do not add wishes the shopper did not express. Fix spelling mistakes. Put prices and "
+               "the department only in their own fields, not in the keywords.",
         messages=[{"role": "user", "content": question}])
     return response.parsed_output
 

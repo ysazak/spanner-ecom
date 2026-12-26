@@ -5,6 +5,7 @@ import time
 from flask import Flask, jsonify, request
 
 import claude
+import intent
 import plan
 import search
 from embedder import Embedder
@@ -46,16 +47,44 @@ def number(value, name, kind=float, low=0, high=1e9):
     return n
 
 
-def run(sql, params, types):
+def elapsed(start):
+    return round((time.perf_counter() - start) * 1000, 2)
+
+
+def run(mode, sql, params, types):
     start = time.perf_counter()
     rows, stats = db.query(sql, params, types, profile=True)
-    shown = {k: f"[{len(v)} numbers: {v[0]:.4f}, {v[1]:.4f}, ...]" if isinstance(v, list) else v
+    request_ms = elapsed(start)
+    shown = {k: f"[{len(v)} numbers: {v[0]:.4f}, {v[1]:.4f}, ...]" if k == "vector" else v
              for k, v in params.items()}
     tree = plan.build_tree(stats)
-    return {"rows": rows, "sql": sql, "params": shown, "plan": tree, "reads": plan.reads(tree) if tree else [],
-            "stats": plan.summary(stats),
-            "plan_text": plan.as_text(tree) if tree else "",
-            "request_ms": round((time.perf_counter() - start) * 1000)}
+    if not tree:
+        raise SpannerError(500, "Spanner returned no execution plan.")
+    (steps, overlap), numbers = plan.steps(tree, stats, mode), plan.summary(stats)
+    spanner_ms = plan.to_ms(numbers["elapsed_time"])
+    planning_ms = min(spanner_ms, plan.to_ms(numbers["query_plan_creation_time"]))
+    timing = [
+        {"title": "Send to Spanner and back", "ms": max(0, request_ms - spanner_ms), "where": "network"},
+        {"title": "Make the query plan", "ms": planning_ms, "where": "spanner"},
+        *({"title": s["title"], "ms": s["ms"], "where": "spanner", "key": s["key"]} for s in steps),
+        {"title": "Other Spanner work, such as waiting", "where": "spanner",
+         "ms": max(0, spanner_ms - planning_ms - sum(s["ms"] for s in steps) + overlap)},
+    ]
+    if overlap >= 0.1:
+        timing.append({"title": "Steps that ran at the same time", "ms": -overlap, "where": "spanner"})
+    return {"rows": rows, "sql": sql, "params": shown, "plan": tree, "reads": plan.reads(tree),
+            "steps": steps, "stats": numbers, "plan_text": plan.as_text(tree), "timing": timing}
+
+
+def finish(result, start, before=()):
+    """Adds the app's own steps and the total time."""
+    timing = [*before, *result["timing"]]
+    total = elapsed(start)
+    timing.append({"title": "Other app work", "where": "app",
+                   "ms": max(0, total - sum(t["ms"] for t in timing))})
+    for t in timing:
+        t["ms"] = round(t["ms"], 2)
+    return jsonify(result | {"timing": timing, "total_ms": total})
 
 
 @app.get("/")
@@ -70,49 +99,63 @@ def config():
 
 @app.post("/api/search")
 def api_search():
+    start = time.perf_counter()
     body = request.get_json()
     question = str(body.get("q") or "").strip()[:500]
-    mode = body.get("mode")
+    mode, reader = body.get("mode"), body.get("reader")
     if not question:
         raise BadInput("Type what you want to find.")
     if mode not in search.MODES:
         raise BadInput("Unknown search mode.")
     filters = {"in_stock": bool(body.get("in_stock")), "department": body.get("department"),
-               "min_price": None, "max_price": number(body.get("max_price"), "Max price")}
+               "min_price": None, "categories": [], "max_price": number(body.get("max_price"), "Max price")}
     user = number(body.get("user"), "Shopper ID", int, 1, 2**62)
     weight = number(body.get("weight"), "Graph weight", float, 0, 5)
-    meaning, text_query, intent, claude_ms = question, search.to_text_query(question), None, None
 
-    if body.get("claude"):
-        start = time.perf_counter()
-        found = claude.understand(question, body.get("model"))
-        claude_ms = round((time.perf_counter() - start) * 1000)
-        intent = found.model_dump()
-        meaning = found.meaning or meaning
-        text_query = search.to_text_query(" ".join(found.keywords)) or text_query
-        if not filters["department"] and found.department != "Any":
-            filters["department"] = found.department
+    step, found, note, timing = time.perf_counter(), None, None, []
+    if reader in claude.MODELS:
+        try:
+            found = claude.understand(question, reader).model_dump()
+        except claude.ClaudeError as e:
+            note = f"{e} The built-in rules were used."
+    if found is None and reader != "off":
+        found, reader = intent.read(question), "rules"
+    if found:
+        # A filter set by hand is stronger than one from the question.
+        if not filters["department"] and found["department"] != "Any":
+            filters["department"] = found["department"]
         if filters["max_price"] is None:
-            filters["max_price"] = found.max_price
-        filters["min_price"] = found.min_price
+            filters["max_price"] = found["max_price"]
+        filters["min_price"] = found["min_price"]
+        filters["categories"] = found["categories"]
+        filters["in_stock"] = filters["in_stock"] or bool(found.get("in_stock"))
+        timing.append({"title": "Understand the question", "ms": elapsed(step), "where": "app"})
+    meaning = found["meaning"] if found else question
+    text_query = search.to_text_query(" ".join(found["keywords"]) if found else question)
+    if not meaning or (mode != "vector" and not text_query):
+        raise BadInput("Add at least one product word, for example: coat under 50 dollars.")
 
-    if mode != "vector" and not text_query:
-        raise BadInput("Type at least one product word.")
-    start = time.perf_counter()
-    vector = [float(x) for x in embedder.embed([meaning])[0]] if mode != "text" else None
-    embed_ms = round((time.perf_counter() - start) * 1000, 1) if vector else None
-    result = run(*search.build(mode, text_query, vector, filters, user,
-                               1.0 if weight is None else weight, bool(body.get("exact"))))
-    return jsonify(result | {"intent": intent, "claude_ms": claude_ms, "embed_ms": embed_ms})
+    vector = None
+    if mode != "text":
+        step = time.perf_counter()
+        vector = [float(x) for x in embedder.embed([meaning])[0]]
+        timing.append({"title": "Create the embedding", "ms": elapsed(step), "where": "app"})
+    result = run(mode, *search.build(mode, text_query, vector, filters, user,
+                                     1.0 if weight is None else weight, bool(body.get("exact"))))
+    understood = {"reader": claude.MODELS.get(reader, "Rules") if found else None, "note": note,
+                  "meaning": meaning, "words": text_query.split(" OR ") if mode != "vector" else [],
+                  "filters": filters}
+    return finish(result | {"understood": understood}, start, timing)
 
 
 @app.post("/api/also-ordered")
 def api_also_ordered():
+    start = time.perf_counter()
     product = number(request.get_json().get("product"), "Product ID", int, 1, 2**62)
     if product is None:
         raise BadInput("Product ID is missing.")
-    return jsonify(run(search.ALSO_ORDERED, {"product": str(product)},
-                       {"product": {"code": "INT64"}}))
+    return finish(run("related", search.ALSO_ORDERED, {"product": str(product)},
+                      {"product": {"code": "INT64"}}), start)
 
 
 @app.post("/api/explain")

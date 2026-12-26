@@ -4,3 +4,5 @@ Dockerfile
 deploy.sh
 load_embeddings.py
 README.md
+setup_github_deploy.sh
+test_intent.py

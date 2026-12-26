@@ -36,7 +36,7 @@ The first start downloads the embedding model (83 MB).
 
 ## Claude (optional)
 
-Claude can read the shopper's question (words, department, price) and explain the execution plan. Sign in or set a key before you start the app:
+The app reads price, department, product type and stock from the question with free built-in rules. Claude can do this too, and understands more languages and phrases. It can also explain the execution plan. Sign in or set a key before you start the app:
 
 ```bash
 ant auth login   # or set ANTHROPIC_API_KEY, ant CLI: https://platform.claude.com/docs/en/cli-sdks-libraries/cli/quickstart
@@ -46,6 +46,12 @@ To set a key without showing it or saving it in the shell history:
 
 ```bash
 read -rs ANTHROPIC_API_KEY && export ANTHROPIC_API_KEY
+```
+
+If Claude says that the key is not scoped to a workspace, also set the workspace ID from the Claude Console:
+
+```bash
+export ANTHROPIC_WORKSPACE_ID=wrkspc_...
 ```
 
 Each use of Claude costs money on your Anthropic account. Never commit the key.
@@ -69,6 +75,16 @@ To remove the service:
 ```bash
 gcloud run services delete thelook-search --region=europe-west4
 ```
+
+### Deploy automatically after a merge
+
+Run once, after `./deploy.sh`:
+
+```bash
+./setup_github_deploy.sh
+```
+
+Then add the variable that the script prints in GitHub. From then on, each merge to `main` that changes `demo/` is tested and deployed by `.github/workflows/demo.yml`.
 
 ## Settings
 

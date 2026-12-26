@@ -21,6 +21,10 @@ def _filters(f, params, types):
     if f.get("department") in ("Women", "Men"):
         params["department"], types["department"] = f["department"] + " > ", {"code": "STRING"}
         out.append("STARTS_WITH(CategoryId, @department)")
+    if f.get("categories"):
+        params["categories"] = [f"{d} > {c}" for d in ("Women", "Men") for c in f["categories"]]
+        types["categories"] = {"code": "ARRAY", "arrayElementType": {"code": "STRING"}}
+        out.append("CategoryId IN UNNEST(@categories)")
     for key, op in (("min_price", ">="), ("max_price", "<=")):
         if f.get(key) is not None:
             params[key], types[key] = str(f[key]), {"code": "NUMERIC"}
