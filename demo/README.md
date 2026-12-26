@@ -1,0 +1,97 @@
+# TheLook search lab
+
+A demo web app to compare search types on the Spanner database `thelook`. Next to the results it shows the real execution plan and the SQL.
+
+| Mode | What it does |
+|---|---|
+| Text | Finds words in the product name |
+| Vector | Finds products with a similar meaning |
+| Hybrid | Combines both lists by position |
+| Hybrid + graph | Also moves up brands and categories the shopper ordered, and popular products |
+
+"Also ordered" under a result runs a pure graph query.
+
+## Run in Google Cloud Shell
+
+You are already signed in to Google there.
+
+```bash
+cd demo
+python3 -m venv .venv
+.venv/bin/pip install -r requirements.txt
+.venv/bin/python app.py
+```
+
+Then click **Web Preview**, **Preview on port 8080**.
+
+## Run on your computer
+
+Needs Python 3.12 or newer and the gcloud CLI. Sign in first, use the same commands, then open http://localhost:8080.
+
+```bash
+gcloud auth application-default login
+```
+
+The first start downloads the embedding model (83 MB).
+
+## Claude (optional)
+
+The app reads price, department, product type and stock from the question with free built-in rules. Claude can do this too, and understands more languages and phrases. It can also explain the execution plan. Sign in or set a key before you start the app:
+
+```bash
+ant auth login   # or set ANTHROPIC_API_KEY, ant CLI: https://platform.claude.com/docs/en/cli-sdks-libraries/cli/quickstart
+```
+
+To set a key without showing it or saving it in the shell history:
+
+```bash
+read -rs ANTHROPIC_API_KEY && export ANTHROPIC_API_KEY
+```
+
+If Claude says that the key is not scoped to a workspace, also set the workspace ID from the Claude Console:
+
+```bash
+export ANTHROPIC_WORKSPACE_ID=wrkspc_...
+```
+
+Each use of Claude costs money on your Anthropic account. Never commit the key.
+
+## Deploy to Cloud Run
+
+Needs billing on the project. In Cloud Shell:
+
+```bash
+./deploy.sh
+```
+
+The script creates a private service `thelook-search` in `europe-west4`. The app can only read the Spanner database. The Claude key is stored in Secret Manager. To open the app:
+
+```bash
+gcloud run services proxy thelook-search --region=europe-west4 --port=8080
+```
+
+To remove the service:
+
+```bash
+gcloud run services delete thelook-search --region=europe-west4
+```
+
+### Deploy automatically after a merge
+
+Run once, after `./deploy.sh`:
+
+```bash
+./setup_github_deploy.sh
+```
+
+Then add the variable that the script prints in GitHub. From then on, each merge to `main` that changes `demo/` is tested and deployed by `.github/workflows/demo.yml`.
+
+## Settings
+
+`SPANNER_PROJECT`, `SPANNER_INSTANCE`, `SPANNER_DATABASE`, `PORT` and `MODEL_DIR` are optional environment variables.
+
+The app has no login and listens only on your own machine. On Cloud Run, Google checks who may open it. Do not make that service public.
+
+## Set up the search data again
+
+This is already done for `thelook`. For a new database: run `spanner/thelook_graph.sql`, load the data, add the columns and text index from `spanner/search_indexes.sql`, run `python load_embeddings.py`, then create the vector index.
