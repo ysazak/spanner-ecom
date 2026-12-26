@@ -116,6 +116,7 @@ pre { margin: 0; padding: 14px; overflow-x: auto; font: 13px/1.5 ui-monospace, m
       <label><input type="radio" name="mode" value="event">Shop by event</label>
     </fieldset>
     <div class="options">
+      <label data-for="auto text vector hybrid">Search with <select id="engine"><option value="spanner">Spanner</option><option value="commerce">AI Commerce Search</option></select></label>
       <label data-for="auto graph event">Shopper ID <input type="number" id="user" min="1" value="132"></label>
       <label data-for="auto graph">Graph weight <input type="range" id="weight" min="0" max="3" step="0.25" value="1"><output id="weightOut">1</output></label>
       <label>Department <select id="department"><option value="">Any</option><option>Women</option><option>Men</option></select></label>
@@ -141,7 +142,7 @@ pre { margin: 0; padding: 14px; overflow-x: auto; font: 13px/1.5 ui-monospace, m
       <div class="tabs" role="tablist">
         <button role="tab" id="tab-timing" aria-selected="true" aria-controls="timingView">Timing</button>
         <button role="tab" id="tab-plan" aria-selected="false" aria-controls="planView">Execution plan</button>
-        <button role="tab" id="tab-sql" aria-selected="false" aria-controls="sqlView">SQL</button>
+        <button role="tab" id="tab-sql" aria-selected="false" aria-controls="sqlView">SQL and request</button>
       </div>
     </div>
     <dl class="stats" id="stats" hidden></dl>
@@ -178,6 +179,7 @@ pre { margin: 0; padding: 14px; overflow-x: auto; font: 13px/1.5 ui-monospace, m
     </div>
     <div id="sqlView" role="tabpanel" aria-labelledby="tab-sql" hidden>
       <div class="tools"><button id="copy">Copy SQL</button></div>
+      <pre id="googleRequest" hidden></pre>
       <pre id="sql"></pre><pre id="params"></pre>
     </div>
   </section>
@@ -197,12 +199,17 @@ async function post(url, body) {
   return data;
 }
 function say(text, isError) { $("message").textContent = text; $("message").hidden = !text; $("message").classList.toggle("err", !!isError); }
+// A random ID for this page, not the shopper. AI Commerce Search needs one.
+const visitor = Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2, "0")).join("");
+const onlySpanner = u => mode() === "auto" && $("engine").value === "commerce" && u.engine === "spanner";
 const mode = () => document.querySelector("[name=mode]:checked").value;
 function syncOptions() {
   document.querySelectorAll("[data-for]").forEach(l => {
     const on = l.dataset.for.split(" ").includes(mode());
     l.classList.toggle("off", !on); l.querySelector("input, select").disabled = !on;
   });
+  const google = !$("engine").disabled && $("engine").value === "commerce";
+  if (google) { $("exact").disabled = true; $("exact").parentElement.classList.add("off"); }
   $("weightOut").textContent = $("weight").value;
 }
 
@@ -214,6 +221,7 @@ function hit(r, i, related) {
   if (related) why.append(el("span", "c-graph", `${r.SharedShoppers} shared shopper${r.SharedShoppers == 1 ? "" : "s"}`));
   else {
     if (r.TextPos) why.append(el("span", "c-text", `Text #${r.TextPos}`));
+    if (r.CommercePos) why.append(el("span", "c-commerce", `AI Commerce Search #${r.CommercePos}`));
     if (r.VectorPos) why.append(el("span", "c-vector", `Vector #${r.VectorPos}`));
     if (+r.BrandItems) why.append(el("span", "c-graph", "Ordered this brand"));
     if (+r.CategoryItems) why.append(el("span", "c-graph", "Ordered this category"));
@@ -260,19 +268,26 @@ function show(data, title, related) {
     $("understood").append("Searched for ", el("b", "", u.meaning), ". Filters: ", el("b", "", [f.department || "any department", f.categories.length && f.categories.join(" or "), range, f.in_stock && "in stock"].filter(Boolean).join(", ")), ".", u.reader ? ` Read by: ${u.reader}.` : "");
     if (u.event) $("understood").append(" Event: ", el("b", "", u.event), ".");
     if (u.reason) $("understood").append(el("span", "auto", `Auto chose ${u.mode}. ${u.reason} Decided by: ${u.decided_by}.`.replace("..", ".")));
+    const g = u.google;
+    if (g) {
+      $("understood").append(el("span", "auto", [`Searched with AI Commerce Search. ${num(g.total)} products found.`, g.corrected && `Spelling corrected to "${g.corrected}".`, g.expanded && "Related products were added, because few products matched.",
+        mode() === "vector" || mode() === "hybrid" ? "Vector and Hybrid are the same here: Google has no separate vector search." : mode() === "text" ? "Text means: no related products are added. Google has no pure text search." : ""].filter(Boolean).join(" ")));
+    } else if (onlySpanner(u)) $("understood").append(el("span", "auto", "Searched with Spanner, because AI Commerce Search has no graph."));
     if (u.note) $("understood").append(el("span", "err", u.note));
   }
   const q = data.stats, ms = v => String(v).replace("msecs", "ms").replace("secs", "s");
   $("stats").replaceChildren(...[["Total time", num(Math.round(data.total_ms)) + " ms"], ["Inside Spanner", ms(q.elapsed_time)], ["Spanner CPU", ms(q.cpu_time)], ["Rows read", num(q.rows_scanned)], ["Rows returned", num(q.rows_returned)]]
     .map(([k, v]) => { const d = el("div"); d.append(el("dt", "", k), el("dd", "", v)); return d; }));
   $("stats").hidden = false; $("planEmpty").hidden = true; $("explainOut").hidden = true;
+  const request = data.understood?.google?.request;
+  $("googleRequest").hidden = !request; if (request) $("googleRequest").textContent = "Request to AI Commerce Search\n" + JSON.stringify(request, null, 2) + "\n\nThen Spanner reads the product details:";
   $("sql").textContent = data.sql;
   $("params").textContent = "Parameters\n" + Object.entries(data.params).map(([k, v]) => `@${k} = ${v}`).join("\n");
   timingRows(); simpleRows(); planRows(); tab();
 }
 const time = v => (Math.abs(v) >= 10 ? Math.round(v) : v.toFixed(1)) + " ms";
 function timingRows() {
-  const where = { app: "App", network: "Network", spanner: "Spanner", gemini: "Gemini" }; let at = 0;
+  const where = { app: "App", network: "Network", spanner: "Spanner", gemini: "Gemini", commerce: "Google" }; let at = 0;
   const all = current.timing.reduce((a, t) => a + t.ms, 0) || 1;
   $("timing").replaceChildren(...current.timing.map(t => {
     const tr = el("tr"), cell = el("td"), track = el("div", "track"), bar = el("i", t.key ? "k-" + t.key : "");
@@ -314,13 +329,14 @@ async function load(work, done) {
 }
 function run() {
   load(() => post("/api/search", { q: $("q").value, mode: mode(), user: $("user").value, weight: $("weight").value, department: $("department").value,
-    max_price: $("max_price").value, in_stock: $("in_stock").checked, exact: $("exact").checked, reader: $("reader").value, decider: $("decider").value, details: true }),
-    d => { lastSearch = [d, `Results: ${d.understood.mode}`]; show(...lastSearch); });
+    max_price: $("max_price").value, in_stock: $("in_stock").checked, exact: $("exact").checked, engine: $("engine").value, visitor, reader: $("reader").value, decider: $("decider").value, details: true }),
+    d => { lastSearch = [d, `Results: ${d.understood.mode}${d.understood.google ? " with AI Commerce Search" : ""}`]; show(...lastSearch); });
 }
 function alsoOrdered(r) { load(() => post("/api/also-ordered", { product: r.ProductId, details: true }), d => show(d, `Also ordered with: ${r.Name}`, true)); }
 
 $("form").onsubmit = e => { e.preventDefault(); run(); };
 document.querySelectorAll("[name=mode]").forEach(m => m.onchange = () => { syncOptions(); if ($("q").value.trim()) run(); });
+$("engine").onchange = () => { syncOptions(); if ($("q").value.trim()) run(); };
 $("weight").oninput = syncOptions;
 $("back").onclick = () => show(...lastSearch);
 $("all").onchange = planRows;
@@ -334,6 +350,7 @@ $("explain").onclick = async () => {
   $("explain").disabled = false;
 };
 fetch("/api/config").then(r => r.json()).then(c => {
+  if (!c.commerce) { $("engine").value = "spanner"; $("engine").parentElement.hidden = true; }
   if (!c.gemini) { $("decider").value = "rules"; $("decider").parentElement.hidden = true; }
   claudeModel = c.models[0][0];
   if (c.claude) for (const [id, name] of c.models) $("reader").append(new Option("Claude " + name, id));

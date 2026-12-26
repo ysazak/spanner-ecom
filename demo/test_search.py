@@ -2,6 +2,7 @@
 import re
 import unittest
 
+import commerce
 import plan
 
 from cache import TTLCache
@@ -36,6 +37,15 @@ class SearchTest(unittest.TestCase):
         self.assertEqual(cache.get_many(["a", "b", "a"], load), {"a": True, "b": False})
         self.assertEqual(cache.get_many(["b", "c"], load), {"b": False, "c": False})
         self.assertEqual(asked, [["a", "b"], ["c"]])
+
+    def test_commerce_request(self):
+        body = commerce.build("text", "red coat", {"department": "Women", "min_price": None, "max_price": 50.0,
+                                                   "in_stock": True, "categories": ["Jeans"]}, "visitor-1234")
+        self.assertEqual(body["filter"], 'genders: ANY("female") AND price: IN(*, 50.00i) AND availability: ANY("IN_STOCK")')
+        self.assertEqual((body["visitorId"], body["queryExpansionSpec"]), ("visitor-1234", {"condition": "DISABLED"}))
+        body = commerce.build("hybrid", "coat", {"min_price": 10, "max_price": None}, 'bad" id')
+        self.assertEqual((body["filter"], body["queryExpansionSpec"]["condition"]), ("price: IN(10.00i, *)", "AUTO"))
+        self.assertEqual(len(body["visitorId"]), 32)
 
     def test_plan_counts_a_shared_step_once(self):
         scan = {"displayName": "Scan", "kind": "RELATIONAL", "metadata": {"scan_target": "Products"},

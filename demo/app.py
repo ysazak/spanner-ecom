@@ -1,4 +1,7 @@
-"""Demo: text, vector, hybrid and graph search on Spanner, with the execution plan."""
+"""Demo: text, vector, hybrid and graph search on Spanner, with the execution plan.
+
+Searches without a graph can also run on Google AI Commerce Search.
+"""
 import os
 import re
 import time
@@ -7,6 +10,7 @@ import numpy as np
 from flask import Flask, jsonify, request
 
 import claude
+import commerce
 import decide
 import intent
 import knowledge
@@ -32,6 +36,7 @@ def bad_input(e):
     return jsonify(error=str(e)), 400
 
 
+@app.errorhandler(commerce.CommerceError)
 @app.errorhandler(claude.ClaudeError)
 def claude_error(e):
     return jsonify(error=str(e)), 502
@@ -127,7 +132,7 @@ def index():
 
 @app.get("/api/config")
 def config():
-    return jsonify(gemini=decide.available(), claude=claude.available(), models=list(claude.MODELS.items()))
+    return jsonify(commerce=commerce.available(), gemini=decide.available(), claude=claude.available(), models=list(claude.MODELS.items()))
 
 
 @app.post("/api/search")
@@ -140,6 +145,9 @@ def api_search():
         raise BadInput("Type what you want to find.")
     if mode != "auto" and mode not in search.MODES:
         raise BadInput("Unknown search mode.")
+    engine = body.get("engine") or "spanner"
+    if engine not in ("spanner", "commerce") or (engine == "commerce" and not commerce.available()):
+        raise BadInput("This search engine is not available.")
     filters = {"in_stock": bool(body.get("in_stock")), "department": body.get("department"),
                "min_price": None, "categories": [], "max_price": number(body.get("max_price"), "Max price")}
     user = number(body.get("user"), "Shopper ID", int, 1, 2**62)
@@ -209,8 +217,17 @@ def api_search():
         if mode != "event" and not text_query:
             raise BadInput("Add at least one product word, for example: coat under 50 dollars.")
 
-    exact, used_event = bool(body.get("exact")), None
-    if mode == "event":
+    exact, used_event, google = bool(body.get("exact")), None, None
+    if mode not in commerce.MODES:
+        engine = "spanner"  # Only Spanner has the graph.
+    if engine == "commerce":
+        filters["categories"] = []
+        google = {"request": commerce.build(mode, meaning, filters, body.get("visitor"))}
+        step = time.perf_counter()
+        google |= commerce.ask(google["request"])
+        timing.append({"title": "Search with AI Commerce Search", "ms": elapsed(step), "where": "commerce"})
+        query = commerce.DETAILS, {"ids": google["ids"]}, commerce.DETAILS_TYPES
+    elif mode == "event":
         filters["categories"] = []  # The event decides the categories.
         needs = [n for n in event.needs if not filters["department"]
                  or n.category.startswith(filters["department"] + " > ")]
@@ -231,13 +248,13 @@ def api_search():
                     text_query = search.to_text_query(" ".join([*text_query.split(" OR "), need.text]))
         query = search.build(mode, text_query, None if mode == "text" else [float(x) for x in vector],
                              filters, user, weight, exact)
-    result = run(mode, *query, details=bool(body.get("details")))
+    result = run("commerce" if google else mode, *query, details=bool(body.get("details")))
     if mode == "event":
         result["rows"] = group(result["rows"], needs, 4 if filters["department"] else 2)
     understood = {"reader": claude.MODELS.get(reader, "Rules") if found else None, "note": note,
-                  "meaning": meaning, "words": text_query.split(" OR ") if mode not in ("vector", "event") else [],
+                  "meaning": meaning, "words": text_query.split(" OR ") if mode not in ("vector", "event") and not google else [],
                   "filters": filters, "mode": search.MODES[mode], "reason": reason, "event": used_event,
-                  "decided_by": decided_by if reason else None}
+                  "decided_by": decided_by if reason else None, "engine": engine, "google": google}
     return finish(result | {"understood": understood}, start, timing)
 
 

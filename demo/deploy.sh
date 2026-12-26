@@ -29,7 +29,7 @@ retry() {
 
 echo "1/5 Turning on the Google services"
 gcloud services enable run.googleapis.com cloudbuild.googleapis.com \
-  artifactregistry.googleapis.com secretmanager.googleapis.com iam.googleapis.com aiplatform.googleapis.com
+  artifactregistry.googleapis.com secretmanager.googleapis.com iam.googleapis.com aiplatform.googleapis.com retail.googleapis.com
 
 echo "2/5 Creating two service accounts: one to run the app, one to build it"
 RUN_SA="$SERVICE-run@$PROJECT.iam.gserviceaccount.com"
@@ -39,11 +39,13 @@ for name in run build; do
     gcloud iam service-accounts create "$SERVICE-$name" --display-name="TheLook search demo ($name)"
 done
 
-echo "3/5 Giving access: the app can read the database $DATABASE and use Gemini"
+echo "3/5 Giving access: the app can read the database $DATABASE, use Gemini, and search the product catalog"
 retry gcloud spanner databases add-iam-policy-binding "$DATABASE" --instance="$INSTANCE" \
   --member="serviceAccount:$RUN_SA" --role=roles/spanner.databaseReader
 retry gcloud projects add-iam-policy-binding "$PROJECT" \
   --member="serviceAccount:$RUN_SA" --role=roles/aiplatform.user --condition=None
+retry gcloud projects add-iam-policy-binding "$PROJECT" \
+  --member="serviceAccount:$RUN_SA" --role=roles/retail.viewer --condition=None
 retry gcloud projects add-iam-policy-binding "$PROJECT" \
   --member="serviceAccount:$BUILD_SA" --role=roles/run.builder --condition=None
 

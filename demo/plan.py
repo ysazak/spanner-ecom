@@ -107,7 +107,7 @@ def steps(tree, stats, mode):
     def walk(n):
         if n["name"] == "TVF":
             add("words", n)
-        elif n["name"] == "Array Unnest":  # Each search is one ordered array in the SQL.
+        elif n["name"] == "Array Unnest" and mode != "commerce":  # Each search is one ordered array in the SQL.
             add("text" if "text" in kinds(n) else "vector", n)
         elif n["name"] == "Aggregate" and "graph" in kinds(n) and not has_unnest(n):
             add("graph", n)
@@ -142,6 +142,8 @@ def steps(tree, stats, mode):
     if mode == "event":
         texts["vector"] = ("Vector search for each need", "Finds the closest products for every need of the event.")
         texts["rank"] = ("Group and add details", "Removes products the shopper has, and adds brand and price.")
+    if mode == "commerce":
+        texts["rank"] = ("Read the product details", "Google returns only product IDs. Spanner adds name, brand and price.")
     if mode in ("text", "vector"):
         texts["merge"] = ("Score the results", "Gives each product a score from its position.")
     result = [{"key": k, "title": t, "text": d, "ms": round(ms[k], 2), "rows_out": out_rows.get(k),
