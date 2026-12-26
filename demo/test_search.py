@@ -2,6 +2,8 @@
 import re
 import unittest
 
+import plan
+
 from cache import TTLCache
 from search import MODES, build, build_event, choose
 
@@ -18,6 +20,15 @@ class SearchTest(unittest.TestCase):
 
         self.assertEqual(choose(None, True, True, 1, 0.1)[0], "hybrid")
         self.assertEqual(choose(None, True, True, 1, 0.9)[0], "graph")
+
+    def test_plan_counts_a_shared_step_once(self):
+        scan = {"displayName": "Scan", "kind": "RELATIONAL", "metadata": {"scan_target": "Products"},
+                "executionStats": {"rows": {"total": "5"}, "latency": {"total": "2", "unit": "msecs"}}}
+        top = {"displayName": "Union All", "kind": "RELATIONAL",
+               "childLinks": [{"childIndex": 1}, {"childIndex": 1}, {"childIndex": 2}]}
+        value = {"displayName": "Reference", "kind": "SCALAR", "childLinks": [{"childIndex": 1}]}
+        tree = plan.build_tree({"queryPlan": {"planNodes": [top, scan, value]}})
+        self.assertEqual([(r["rows"], r["ms"]) for r in plan.reads(tree)], [(5, 2)])
 
     def test_all_parameters_are_defined(self):
         filters = {"department": "Women", "categories": ["Jeans"], "max_price": 50.0, "in_stock": True}

@@ -14,7 +14,7 @@ REFRESH_SECONDS, RETRY_SECONDS = 300, 30
 # Lowest similarity for an event. Chosen with data/test_questions.json; see test_quality.py.
 MIN_SIMILARITY = 0.55
 
-Need = namedtuple("Need", "position title category vector")
+Need = namedtuple("Need", "position title category text vector")
 Event = namedtuple("Event", "id name needs")
 Snapshot = namedtuple("Snapshot", "events phrase_events phrase_vectors types")
 EMPTY = Snapshot({}, [], None, {})
@@ -25,14 +25,14 @@ def load(db):
         SELECT * FROM GRAPH_TABLE(TheLookGraph
           MATCH (e:Event)-[n:Needs]->(k:Category)
           RETURN e.EventId AS EventId, e.Name AS Name, n.Position AS Position, n.Need AS Need,
-                 k.CategoryId AS CategoryId, n.Embedding AS Embedding)
+                 k.CategoryId AS CategoryId, n.SearchText AS SearchText, n.Embedding AS Embedding)
         ORDER BY EventId, Position, CategoryId DESC""")
     phrases, _ = db.query("SELECT EventId, Embedding FROM EventPhrases")
     types, _ = db.query("SELECT Word, CategoryNames FROM ProductTypes")
     events = {}
     for r in needs:
         events.setdefault(r["EventId"], Event(r["EventId"], r["Name"], [])).needs.append(
-            Need(int(r["Position"]), r["Need"], r["CategoryId"], np.array(r["Embedding"], np.float32)))
+            Need(int(r["Position"]), r["Need"], r["CategoryId"], r["SearchText"], np.array(r["Embedding"], np.float32)))
     phrases = [p for p in phrases if p["EventId"] in events]
     return Snapshot(events, [p["EventId"] for p in phrases],
                     np.array([p["Embedding"] for p in phrases], np.float32) if phrases else None,

@@ -7,7 +7,7 @@ CANDIDATES = 100
 NEED_CANDIDATES = 12  # Per need. More than shown, because owned products are removed later.
 RESULTS = 20
 STOPWORDS = set("a an and any are at by can do for from i in is it me my need of on or some that "
-                "the to under want with something looking find show".split())
+                "the to under want with something looking find show women men".split())
 
 
 def choose(event, has_product_type, orders, weight=1.0, personal=None):

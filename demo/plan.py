@@ -44,7 +44,10 @@ def build_tree(stats):
                 and (text := nodes[link["childIndex"]].get("shortRepresentation", {})
                      .get("description"))]
 
+    visited = set()  # A plan can link to the same step more than once. Count it once.
+
     def visit(i, link):
+        visited.add(i)
         n = nodes[i]
         meta, run = n.get("metadata", {}), n.get("executionStats", {})
         target = meta.get("scan_target", "")
@@ -60,7 +63,7 @@ def build_tree(stats):
             "ms": _ms(run.get("latency")), "cpu_ms": _ms(run.get("cpu_time")),
             "runs": int(run.get("execution_summary", {}).get("num_executions", 0)) or None,
             "main": real_scan or (bool(run) and n["displayName"] in MAIN_STEPS),
-            "children": [visit(j, t) for t, j in children(i)],
+            "children": [visit(j, t) for t, j in children(i) if j not in visited],
         }
 
     return visit(0, "")

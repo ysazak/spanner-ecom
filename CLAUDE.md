@@ -19,7 +19,7 @@ Project ID: `project-573dc2c3-5486-4226-928`
   - Database: `thelook`
   - Graph: `TheLookGraph` (schema: `spanner/thelook_graph.sql`)
   - Search: text index `ProductNameIndex`, vector index `ProductEmbeddingIndex` (384 dimensions, all-MiniLM-L6-v2; see `spanner/search_indexes.sql`)
-  - Events and product words: `spanner/search_knowledge.sql` (not created in `thelook` yet)
+  - Events and product words: `spanner/search_knowledge.sql`
 - **AI Commerce Search**: details not added yet
 - **GitHub**: `ysazak/spanner-ecom`
 - **Decision model**: `gemini-decision-2` (preview) on Google Cloud, location `eu`; asked only when the rules are unsure (`demo/decide.py`)

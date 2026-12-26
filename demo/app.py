@@ -214,6 +214,8 @@ def api_search():
                          and n.category.startswith(filters["department"] or "")), None)
             if need:
                 vector, used_event = mix(vector, need.vector, 0.7), event.name
+                if text_query:  # Also look for the words of the need, such as waterproof and snow.
+                    text_query = search.to_text_query(" ".join([*text_query.split(" OR "), need.text]))
         query = search.build(mode, text_query, None if mode == "text" else [float(x) for x in vector],
                              filters, user, weight, exact)
     result = run(mode, *query, details=bool(body.get("details")))
