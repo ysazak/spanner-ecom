@@ -50,11 +50,31 @@ read -rs ANTHROPIC_API_KEY && export ANTHROPIC_API_KEY
 
 Each use of Claude costs money on your Anthropic account. Never commit the key.
 
+## Deploy to Cloud Run
+
+Needs billing on the project. In Cloud Shell:
+
+```bash
+./deploy.sh
+```
+
+The script creates a private service `thelook-search` in `europe-west4`. The app can only read the Spanner database. The Claude key is stored in Secret Manager. To open the app:
+
+```bash
+gcloud run services proxy thelook-search --region=europe-west4 --port=8080
+```
+
+To remove the service:
+
+```bash
+gcloud run services delete thelook-search --region=europe-west4
+```
+
 ## Settings
 
 `SPANNER_PROJECT`, `SPANNER_INSTANCE`, `SPANNER_DATABASE`, `PORT` and `MODEL_DIR` are optional environment variables.
 
-The app has no login and listens only on your own machine. Do not put it on the internet as it is.
+The app has no login and listens only on your own machine. On Cloud Run, Google checks who may open it. Do not make that service public.
 
 ## Set up the search data again
 

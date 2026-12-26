@@ -1,0 +1,6 @@
+.venv
+__pycache__
+Dockerfile
+deploy.sh
+load_embeddings.py
+README.md

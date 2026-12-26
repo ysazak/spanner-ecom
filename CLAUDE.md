@@ -13,4 +13,4 @@ Project ID: `project-573dc2c3-5486-4226-928`
   - Search: text index `ProductNameIndex`, vector index `ProductEmbeddingIndex` (384 dimensions, all-MiniLM-L6-v2; see `spanner/search_indexes.sql`)
 - **AI Commerce Search**: details not added yet
 - **GitHub**: `ysazak/spanner-ecom`
-- **Demo app**: `demo/` (Flask; see `demo/README.md`)
+- **Demo app**: `demo/` (Flask; see `demo/README.md`). Deploy to Cloud Run with `demo/deploy.sh` (service `thelook-search`, `europe-west4`)
