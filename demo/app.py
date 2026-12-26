@@ -20,6 +20,7 @@ app = Flask(__name__, static_folder="static", static_url_path="")
 db, embedder = Spanner(), Embedder()
 known = knowledge.Knowledge(db)
 shoppers = TTLCache(seconds=300, size=100000)
+category_sizes = TTLCache(seconds=3600, size=100000)
 
 
 class BadInput(Exception):
@@ -63,6 +64,15 @@ def has_orders(user):
     return shoppers.get(user, lambda: bool(db.query(
         "SELECT 1 AS Found FROM Orders WHERE UserId = @user LIMIT 1",
         {"user": str(user)}, {"user": {"code": "INT64"}})[0]))
+
+
+def small_categories(categories):
+    """The categories that are faster to read without the vector index. Remembered for an hour."""
+    def load(missing):
+        rows, _ = db.query(search.SMALL_CATEGORIES, {"categories": missing},
+                           {"categories": {"code": "ARRAY", "arrayElementType": {"code": "STRING"}}})
+        return {r["CategoryId"]: r["Small"] for r in rows}
+    return {c for c, small in category_sizes.get_many(categories, load).items() if small}
 
 
 def mix(first, second, share):
@@ -204,8 +214,11 @@ def api_search():
         filters["categories"] = []  # The event decides the categories.
         needs = [n for n in event.needs if not filters["department"]
                  or n.category.startswith(filters["department"] + " > ")]
+        step = time.perf_counter()
+        small = () if exact else small_categories([n.category for n in needs])
+        timing.append({"title": "Choose index or direct reading", "ms": elapsed(step), "where": "app"})
         query = search.build_event([(n.category, mix(n.vector, vector, 0.3)) for n in needs],
-                                   filters, user, exact)
+                                   filters, user, exact, small)
         used_event = event.name
     else:
         if event and vector is not None and mode != "text":

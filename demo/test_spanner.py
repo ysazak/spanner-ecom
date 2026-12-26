@@ -51,6 +51,13 @@ class FakeGemini(BaseHTTPRequestHandler):
         return server.server_port
 
 
+def search_limit(n):
+    """The size check with a lower limit, so that the small test data counts as large."""
+    import search
+    return search.SMALL_CATEGORIES.replace(f"LIMIT {search.SMALL_CATEGORY + 1}", f"LIMIT {n + 1}").replace(
+        f"<= {search.SMALL_CATEGORY}", f"<= {n}")
+
+
 @unittest.skipUnless(LOCAL, "Set SPANNER_API to a local emulator")
 class SpannerTest(unittest.TestCase):
     @classmethod
@@ -185,6 +192,20 @@ class SpannerTest(unittest.TestCase):
         self.assertTrue(all(r["Price"] == "20" and r["Category"].startswith("Women") for r in d["rows"]))
         owned = self.search("what do I need for a ski trip, women under 50 dollars", user=1)["rows"]
         self.assertNotIn(self.jacket, [r["ProductId"] for r in owned])
+
+    def test_large_categories_use_the_vector_index(self):
+        from unittest.mock import patch
+        category = "Women > Outerwear & Coats"
+        self.assertEqual(self.app.small_categories([category]), {category})
+        FakeGemini.choice = "ski"
+        q = "what do I need for a ski trip, women under 50 dollars"
+        self.assertNotIn("FORCE_INDEX", self.search(q)["sql"])
+        self.app.category_sizes._items.clear()
+        limit = search_limit(1)
+        with patch.object(self.app.search, "SMALL_CATEGORIES", limit):
+            self.assertEqual(self.app.small_categories([category]), set())
+            self.assertIn("FORCE_INDEX", self.search(q)["sql"])
+        self.app.category_sizes._items.clear()
 
     def test_event_and_product_type_together(self):
         FakeGemini.choice = "ski"

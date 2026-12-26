@@ -9,6 +9,18 @@ class TTLCache:
         self._seconds, self._size = seconds, size
         self._items, self._lock = OrderedDict(), threading.Lock()
 
+    def get_many(self, keys, load):
+        """Like get, for several keys. load(missing keys) returns a dict with their values."""
+        now = time.monotonic()
+        with self._lock:
+            found = {k: self._items[k][0] for k in keys if self._items.get(k, (None, 0))[1] > now}
+        missing = [k for k in dict.fromkeys(keys) if k not in found]
+        if missing:
+            loaded = load(missing)
+            for k in missing:
+                found[k] = self.get(k, lambda k=k: loaded[k])
+        return found
+
     def get(self, key, load):
         """Returns the saved value, or calls load() and saves its result. Errors are not saved."""
         now = time.monotonic()
