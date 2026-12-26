@@ -86,7 +86,7 @@ def reads(tree):
     return sorted(found.values(), key=lambda r: -r["ms"])
 
 
-def steps(tree, stats, mode):
+def steps(tree, stats, mode, commerce=False):
     """Returns the query as a few plain steps, and how many ms ran at the same time.
 
     Sum of the steps - overlap = run time of the query.
@@ -107,7 +107,7 @@ def steps(tree, stats, mode):
     def walk(n):
         if n["name"] == "TVF":
             add("words", n)
-        elif n["name"] == "Array Unnest" and mode != "commerce":  # Each search is one ordered array in the SQL.
+        elif n["name"] == "Array Unnest" and not commerce:  # Each search is one ordered array in the SQL.
             add("text" if "text" in kinds(n) else "vector", n)
         elif n["name"] == "Aggregate" and "graph" in kinds(n) and not has_unnest(n):
             add("graph", n)
@@ -142,7 +142,7 @@ def steps(tree, stats, mode):
     if mode == "event":
         texts["vector"] = ("Vector search for each need", "Finds the closest products for every need of the event.")
         texts["rank"] = ("Group and add details", "Removes products the shopper has, and adds brand and price.")
-    if mode == "commerce":
+    if commerce and mode not in ("graph", "event"):
         texts["rank"] = ("Read the product details", "AI Commerce Search returns only product IDs. Spanner adds name, brand and price.")
     if mode in ("text", "vector"):
         texts["merge"] = ("Score the results", "Gives each product a score from its position.")

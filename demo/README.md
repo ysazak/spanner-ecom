@@ -42,10 +42,16 @@ The first start downloads the embedding model (83 MB).
 
 ## Spanner or AI Commerce Search
 
-Text, Vector and Hybrid can run on Spanner or on Google AI Commerce Search: choose **Search with**. In Auto mode, the choice applies when Auto picks Hybrid. Graph modes always use Spanner.
+**Search with** chooses what finds the products: Spanner or Google AI Commerce Search. The graph part always runs in Spanner:
+
+- **Hybrid + graph**: AI Commerce Search finds up to 100 products. Spanner moves up what fits the shopper.
+- **Shop by event**: one AI Commerce Search request for each need, or two if few products are found. Spanner removes products the shopper already has. Answers are remembered for 10 minutes, because each search can cost money.
+- **Also ordered** is a pure graph query, so it uses only Spanner.
+
+About AI Commerce Search:
 
 - AI Commerce Search has no separate text or vector search. Text turns query expansion off (no related products are added). Vector and Hybrid turn it on, so they give the same results.
-- Price, department and stock are sent as filters. Google finds the product type itself.
+- Price, department and stock are sent as filters. It finds the product type itself.
 - It returns product IDs. The app then reads up to 20 products by key from Spanner. It has no execution plan of its own; the page shows its time and the request.
 - The catalog is a copy (`tlooker.retail_products`), so price and stock can differ from Spanner until the next import.
 

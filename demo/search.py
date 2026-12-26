@@ -6,6 +6,7 @@ MODES = {"text": "Text", "vector": "Vector", "hybrid": "Hybrid", "graph": "Hybri
 CANDIDATES = 100
 NEED_CANDIDATES = 12  # Per need. More than shown, because owned products are removed later.
 RESULTS = 20
+IDS = {"code": "ARRAY", "arrayElementType": {"code": "INT64"}}
 STOPWORDS = set("a an and any are at by can do for from i in is it me my need of on or some that "
                 "the to under want with something looking find show women men".split())
 
@@ -95,9 +96,27 @@ def build(mode, text_query, vector, filters, user_id=None, weight=1.0, exact=Fal
   )
   GROUP BY ProductId
 )"""
+    return _ranked(sql, mode, params, types, user_id, weight)
+
+
+def build_commerce(mode, ids, user_id=None, weight=1.0):
+    """The same ranking for products that AI Commerce Search found, in its order."""
+    params, types = {"ids": ids}, {"ids": IDS}
+    # 2 / (60 + position), because the best product of a hybrid search also gets two scores.
+    # So the graph weight means the same with both engines.
+    sql = """WITH candidates AS (
+  -- Products from AI Commerce Search
+  SELECT id AS ProductId, CAST(NULL AS INT64) AS TextPos, CAST(NULL AS INT64) AS VectorPos,
+         Pos + 1 AS CommercePos, 2 / (61 + Pos) AS SearchScore
+  FROM UNNEST(@ids) AS id WITH OFFSET AS Pos
+)"""
+    return _ranked(sql, mode, params, types, user_id, weight, ", c.CommercePos")
+
+
+def _ranked(sql, mode, params, types, user_id, weight, more_columns=""):
     columns = """p.ProductId, p.Name, b.Name AS Brand, p.CategoryId AS Category,
        p.RetailPrice AS Price, p.AvailableQuantity AS Stock,
-       c.TextPos, c.VectorPos, c.SearchScore"""
+       c.TextPos, c.VectorPos, c.SearchScore""" + more_columns
     joins = """FROM candidates c
 JOIN Products p ON p.ProductId = c.ProductId
 LEFT JOIN Brands b ON b.BrandId = p.BrandId"""
@@ -145,7 +164,7 @@ def build_event(needs, filters, user_id=None, exact=False, small=()):
     needs: list of (category, vector). The result has the position of the need in this list.
     small: categories to read directly, without the vector index.
     """
-    params, types, branches = {"user": None if user_id is None else str(user_id)}, {"user": {"code": "INT64"}}, []
+    params, types, branches = {}, {}, []
     where = _filters({**filters, "department": None, "categories": None}, params, types)
     for i, (category, vector) in enumerate(needs):
         params |= {f"category{i}": category, f"vector{i}": vector}
@@ -160,9 +179,22 @@ def build_event(needs, filters, user_id=None, exact=False, small=()):
       ORDER BY {order}
       LIMIT {NEED_CANDIDATES})) AS ProductId WITH OFFSET AS Pos""")
     union = "\n  UNION ALL\n".join(branches)
+    return _grouped(f"  -- One vector search for each need of the event\n{union}", params, types, user_id)
+
+
+def build_commerce_event(ids_per_need, user_id=None):
+    """The same grouping for products that AI Commerce Search found. One list of IDs per need."""
+    params = {"ids": [i for ids in ids_per_need for i in ids],
+              "needs": [str(n) for n, ids in enumerate(ids_per_need) for _ in ids]}
+    return _grouped("""  -- Products from AI Commerce Search, one search for each need
+  SELECT @needs[OFFSET(Pos)] AS NeedIndex, id AS ProductId, Pos
+  FROM UNNEST(@ids) AS id WITH OFFSET AS Pos""", params, {"ids": IDS, "needs": IDS}, user_id)
+
+
+def _grouped(candidates, params, types, user_id):
+    params["user"], types["user"] = None if user_id is None else str(user_id), {"code": "INT64"}
     return f"""WITH candidates AS (
-  -- One vector search for each need of the event
-{union}
+{candidates}
 ),
 -- Graph: what this shopper already ordered
 owned AS (

@@ -1,6 +1,6 @@
 """Demo: text, vector, hybrid and graph search on Spanner, with the execution plan.
 
-Searches without a graph can also run on Google AI Commerce Search.
+Google AI Commerce Search can find the products instead. Spanner always does the graph part.
 """
 import os
 import re
@@ -86,7 +86,7 @@ def mix(first, second, share):
     return [float(x) for x in v / np.linalg.norm(v)]
 
 
-def run(mode, sql, params, types, details=True):
+def run(mode, sql, params, types, details=True, google=False):
     """details=False skips the execution plan, which costs extra time. Real shops should use that."""
     if not details:
         return {"rows": db.query(sql, params, types)[0], "timing": []}
@@ -98,7 +98,7 @@ def run(mode, sql, params, types, details=True):
     tree = plan.build_tree(stats)
     if not tree:
         raise SpannerError(500, "Spanner returned no execution plan.")
-    (steps, overlap), numbers = plan.steps(tree, stats, mode), plan.summary(stats)
+    (steps, overlap), numbers = plan.steps(tree, stats, mode, google), plan.summary(stats)
     spanner_ms = plan.to_ms(numbers["elapsed_time"])
     planning_ms = min(spanner_ms, plan.to_ms(numbers["query_plan_creation_time"]))
     timing = [
@@ -218,25 +218,34 @@ def api_search():
             raise BadInput("Add at least one product word, for example: coat under 50 dollars.")
 
     exact, used_event, google = bool(body.get("exact")), None, None
-    if mode not in commerce.MODES:
-        engine = "spanner"  # Only Spanner has the graph.
-    if engine == "commerce":
-        filters["categories"] = []
-        google = {"request": commerce.build(mode, meaning, filters, body.get("visitor"))}
-        step = time.perf_counter()
-        google |= commerce.ask(google["request"])
-        timing.append({"title": "Search with AI Commerce Search", "ms": elapsed(step), "where": "commerce"})
-        query = commerce.DETAILS, {"ids": google["ids"]}, commerce.DETAILS_TYPES
-    elif mode == "event":
-        filters["categories"] = []  # The event decides the categories.
+    if mode == "event":
         needs = [n for n in event.needs if not filters["department"]
                  or n.category.startswith(filters["department"] + " > ")]
+        used_event = event.name
+    if mode == "event" or engine == "commerce":
+        filters["categories"] = []  # The event or AI Commerce Search decides the categories.
+    if engine == "commerce":
+        # AI Commerce Search finds the products. Spanner adds the details and does the graph part.
+        step = time.perf_counter()
+        if mode == "event":
+            requests, answers = commerce.ask_needs(needs, filters, body.get("visitor"), search.NEED_CANDIDATES)
+            google = {"request": requests, "total": sum(a["total"] for a in answers), "corrected": None,
+                      "expanded": False}
+            query = search.build_commerce_event([a["ids"] for a in answers], user)
+        else:
+            # The graph can move products up, so it gets more than the page shows.
+            size = search.CANDIDATES if mode == "graph" else commerce.RESULTS
+            google = {"request": commerce.build(mode, meaning, filters, body.get("visitor"), size)}
+            google |= commerce.ask(google["request"])
+            query = (search.build_commerce(mode, google["ids"], user, weight) if mode == "graph"
+                     else (commerce.DETAILS, {"ids": google["ids"]}, commerce.DETAILS_TYPES))
+        timing.append({"title": "Search with AI Commerce Search", "ms": elapsed(step), "where": "commerce"})
+    elif mode == "event":
         step = time.perf_counter()
         small = () if exact else small_categories([n.category for n in needs])
         timing.append({"title": "Choose index or direct reading", "ms": elapsed(step), "where": "app"})
         query = search.build_event([(n.category, mix(n.vector, vector, 0.3)) for n in needs],
                                    filters, user, exact, small)
-        used_event = event.name
     else:
         if event and vector is not None and mode != "text":
             # "Jacket for skiing": only jackets, but closer to what the event needs.
@@ -248,7 +257,7 @@ def api_search():
                     text_query = search.to_text_query(" ".join([*text_query.split(" OR "), need.text]))
         query = search.build(mode, text_query, None if mode == "text" else [float(x) for x in vector],
                              filters, user, weight, exact)
-    result = run("commerce" if google else mode, *query, details=bool(body.get("details")))
+    result = run(mode, *query, details=bool(body.get("details")), google=bool(google))
     if mode == "event":
         result["rows"] = group(result["rows"], needs, 4 if filters["department"] else 2)
     understood = {"reader": claude.MODELS.get(reader, "Rules") if found else None, "note": note,

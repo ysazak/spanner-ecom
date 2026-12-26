@@ -20,7 +20,7 @@ Project ID: `project-573dc2c3-5486-4226-928`
   - Graph: `TheLookGraph` (schema: `spanner/thelook_graph.sql`)
   - Search: text index `ProductNameIndex`, vector index `ProductEmbeddingIndex` (384 dimensions, all-MiniLM-L6-v2; see `spanner/search_indexes.sql`)
   - Events and product words: `spanner/search_knowledge.sql`
-- **AI Commerce Search**: catalog `default_catalog`, branch `0`, serving config `default_search`; 29,118 products imported from `tlooker.retail_products`. In the demo it can replace Spanner for the searches without a graph (`demo/commerce.py`)
+- **AI Commerce Search**: catalog `default_catalog`, branch `0`, serving config `default_search`; 29,118 products imported from `tlooker.retail_products`. In the demo it can find the products instead of Spanner, in every mode; the graph part always runs in Spanner (`demo/commerce.py`)
 - **GitHub**: `ysazak/spanner-ecom`
 - **Decision model**: `gemini-decision-2` (preview) on Google Cloud, location `eu`; asked only when the rules are unsure (`demo/decide.py`)
 - **Demo app**: `demo/` (Flask; see `demo/README.md`). Deploy to Cloud Run with `demo/deploy.sh` (service `thelook-search`, `europe-west4`)

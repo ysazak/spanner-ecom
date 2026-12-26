@@ -120,7 +120,7 @@ pre { margin: 0; padding: 14px; overflow-x: auto; font: 13px/1.5 ui-monospace, m
       <label><input type="radio" name="mode" value="event">Shop by event</label>
     </fieldset>
     <div class="options">
-      <label data-for="auto text vector hybrid">Search with <select id="engine"><option value="spanner">Spanner</option><option value="commerce">AI Commerce Search</option></select></label>
+      <label data-for="auto text vector hybrid graph event">Search with <select id="engine"><option value="spanner">Spanner</option><option value="commerce">AI Commerce Search</option></select></label>
       <label data-for="auto graph event">Shopper ID <input type="number" id="user" min="1" value="132"></label>
       <label data-for="auto graph">Graph weight <input type="range" id="weight" min="0" max="3" step="0.25" value="1"><output id="weightOut">1</output></label>
       <label>Department <select id="department"><option value="">Any</option><option>Women</option><option>Men</option></select></label>
@@ -205,7 +205,6 @@ async function post(url, body) {
 function say(text, isError) { $("message").textContent = text; $("message").hidden = !text; $("message").classList.toggle("err", !!isError); }
 // A random ID for this page, not the shopper. AI Commerce Search needs one.
 const visitor = Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2, "0")).join("");
-const onlySpanner = u => mode() === "auto" && $("engine").value === "commerce" && u.engine === "spanner";
 const mode = () => document.querySelector("[name=mode]:checked").value;
 function syncOptions() {
   document.querySelectorAll("[data-for]").forEach(l => {
@@ -275,8 +274,9 @@ function show(data, title, related) {
     const g = u.google;
     if (g) {
       $("understood").append(el("span", "auto", [`Searched with AI Commerce Search. ${num(g.total)} products found.`, g.corrected && `Spelling corrected to "${g.corrected}".`, g.expanded && "Related products were added, because few products matched.",
-        mode() === "vector" || mode() === "hybrid" ? "Vector and Hybrid are the same here: AI Commerce Search has no separate vector search." : mode() === "text" ? "Text means: no related products are added. AI Commerce Search has no pure text search." : ""].filter(Boolean).join(" ")));
-    } else if (onlySpanner(u)) $("understood").append(el("span", "auto", "Searched with Spanner, because AI Commerce Search has no graph."));
+        u.mode === "Vector" || u.mode === "Hybrid" ? "Vector and Hybrid are the same here: AI Commerce Search has no separate vector search." : u.mode === "Text" ? "Text means: no related products are added. AI Commerce Search has no pure text search."
+          : u.mode === "Shop by event" ? "One search for each need. Spanner's graph removes products the shopper already has." : "Spanner's graph then moves up what fits the shopper."].filter(Boolean).join(" ")));
+    }
     if (u.note) $("understood").append(el("span", "err", u.note));
   }
   const q = data.stats, ms = v => String(v).replace("msecs", "ms").replace("secs", "s");
@@ -284,7 +284,7 @@ function show(data, title, related) {
     .map(([k, v]) => { const d = el("div"); d.append(el("dt", "", k), el("dd", "", v)); return d; }));
   $("stats").hidden = false; $("planEmpty").hidden = true; $("explainOut").hidden = true;
   const request = data.understood?.google?.request;
-  $("googleRequest").hidden = !request; if (request) $("googleRequest").textContent = "Request to AI Commerce Search\n" + JSON.stringify(request, null, 2) + "\n\nThen Spanner reads the product details:";
+  $("googleRequest").hidden = !request; if (request) $("googleRequest").textContent = (Array.isArray(request) ? `${request.length} requests to AI Commerce Search\n` : "Request to AI Commerce Search\n") + JSON.stringify(request, null, 2) + "\n\nThen in Spanner:";
   $("sql").textContent = data.sql;
   $("params").textContent = "Parameters\n" + Object.entries(data.params).map(([k, v]) => `@${k} = ${v}`).join("\n");
   timingRows(); simpleRows(); planRows(); tab();
