@@ -10,8 +10,11 @@ STOPWORDS = set("a an and any are at by can do for from i in is it me my need of
                 "the to under want with something looking find show".split())
 
 
-def choose(event, has_product_type, orders, weight=1.0):
-    """Auto mode. Returns (mode, reason). Two separate decisions: event groups, personal order."""
+def choose(event, has_product_type, orders, weight=1.0, personal=None):
+    """Auto mode. Returns (mode, reason). Two separate decisions: event groups, personal order.
+
+    personal: probability from the decision model that the shopper's taste matters, if it was asked.
+    """
     if event and not has_product_type:
         return "event", f"The question is about an event ({event}) and names no product type."
     if orders is None:
@@ -20,6 +23,8 @@ def choose(event, has_product_type, orders, weight=1.0):
         return "hybrid", "This shopper has no orders, so the graph has nothing personal to add."
     if not weight:
         return "hybrid", "The graph weight is 0."
+    if personal is not None and personal < 0.4:
+        return "hybrid", "The request is exact, so the shopper's taste would not help."
     return "graph", "This shopper has past orders, so the graph can personalise the order."
 
 

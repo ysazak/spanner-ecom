@@ -22,4 +22,5 @@ Project ID: `project-573dc2c3-5486-4226-928`
   - Events and product words: `spanner/search_knowledge.sql` (not created in `thelook` yet)
 - **AI Commerce Search**: details not added yet
 - **GitHub**: `ysazak/spanner-ecom`
+- **Decision model**: `gemini-decision-2` (preview) on Google Cloud, location `eu`; asked only when the rules are unsure (`demo/decide.py`)
 - **Demo app**: `demo/` (Flask; see `demo/README.md`). Deploy to Cloud Run with `demo/deploy.sh` (service `thelook-search`, `europe-west4`)

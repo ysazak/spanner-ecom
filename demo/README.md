@@ -40,6 +40,14 @@ gcloud auth application-default login
 
 The first start downloads the embedding model (83 MB).
 
+## Gemini decision model
+
+Auto mode uses simple rules first. If they are unsure about the event, the app asks `gemini-decision-2` on Google Cloud. The model chooses between the closest events, and says if the shopper's taste matters. After 1 second, or after an error, the search goes on with the rules.
+
+It needs the API `aiplatform.googleapis.com` and the role `roles/aiplatform.user`; `deploy.sh` sets up both. The model is a preview version and each call costs money. `DECISION_LOCATION` is `eu` by default; `us`, `global` and `off` also work.
+
+To compare rules and Gemini on the test questions: `python compare_deciders.py`.
+
 ## Claude (optional)
 
 The app reads price, department, product type and stock from the question with free built-in rules. Claude can do this too, and understands more languages and phrases. It can also explain the execution plan. Sign in or set a key before you start the app:
@@ -70,7 +78,7 @@ Needs billing on the project. In Cloud Shell:
 ./deploy.sh
 ```
 
-The script creates a private service `thelook-search` in `europe-west4`. The app can only read the Spanner database. The Claude key is stored in Secret Manager. To open the app:
+The script creates a private service `thelook-search` in `europe-west4`. The app can only read the Spanner database and use Gemini. The Claude key is stored in Secret Manager. To open the app:
 
 ```bash
 gcloud run services proxy thelook-search --region=europe-west4 --port=8080

@@ -4,9 +4,9 @@ import random
 import threading
 import time
 
-import google.auth
-import google.auth.transport.requests
 import requests
+
+import google_login
 
 DATABASE = "projects/{}/instances/{}/databases/{}".format(
     os.environ.get("SPANNER_PROJECT", "project-573dc2c3-5486-4226-928"),
@@ -27,25 +27,10 @@ class Spanner:
         self._session, self._session_until, self._lock = None, 0, threading.Lock()
         self._http = requests.Session()
         self._http.mount("https://", requests.adapters.HTTPAdapter(pool_maxsize=64))
-        self._token = os.environ.get("SPANNER_ACCESS_TOKEN")
-        self._creds = None
-
-    def _headers(self):
-        if self._token:  # Set by hand, for tests.
-            return {"Authorization": f"Bearer {self._token}"}
-        if self._creds is None:
-            self._creds, _ = google.auth.default(
-                scopes=["https://www.googleapis.com/auth/cloud-platform"])
-        if not self._creds.valid:
-            self._creds.refresh(google.auth.transport.requests.Request())
-        headers = {"Authorization": f"Bearer {self._creds.token}"}
-        if getattr(self._creds, "quota_project_id", None):
-            headers["x-goog-user-project"] = self._creds.quota_project_id
-        return headers
 
     def _post(self, path, body, timeout=15):
         for attempt in range(4):
-            r = self._http.post(API + path, json=body, headers=self._headers(), timeout=timeout)
+            r = self._http.post(API + path, json=body, headers=google_login.headers(), timeout=timeout)
             if r.status_code in (409, 429, 503) and attempt < 3:
                 # A random wait, so that many app copies do not try again at the same moment.
                 time.sleep(random.uniform(0.5, 1) * 0.3 * 2 ** attempt)
@@ -91,4 +76,4 @@ class Spanner:
             self._post(session + ":commit", {"singleUseTransaction": {"readWrite": {}},
                                              "mutations": mutations}, timeout=120)
         finally:
-            self._http.delete(API + session, headers=self._headers(), timeout=15)
+            self._http.delete(API + session, headers=google_login.headers(), timeout=15)

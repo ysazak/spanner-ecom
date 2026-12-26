@@ -16,6 +16,9 @@ class SearchTest(unittest.TestCase):
         self.assertEqual(choose(None, True, True, 0)[0], "hybrid")
         self.assertEqual(choose(None, False, True)[0], "graph")
 
+        self.assertEqual(choose(None, True, True, 1, 0.1)[0], "hybrid")
+        self.assertEqual(choose(None, True, True, 1, 0.9)[0], "graph")
+
     def test_all_parameters_are_defined(self):
         filters = {"department": "Women", "categories": ["Jeans"], "max_price": 50.0, "in_stock": True}
         queries = [build(m, "red", [0.0], filters, 1) for m in MODES if m != "event"]

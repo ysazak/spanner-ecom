@@ -7,6 +7,7 @@ import numpy as np
 from flask import Flask, jsonify, request
 
 import claude
+import decide
 import intent
 import knowledge
 import plan
@@ -116,7 +117,7 @@ def index():
 
 @app.get("/api/config")
 def config():
-    return jsonify(claude=claude.available(), models=list(claude.MODELS.items()))
+    return jsonify(gemini=decide.available(), claude=claude.available(), models=list(claude.MODELS.items()))
 
 
 @app.post("/api/search")
@@ -157,7 +158,8 @@ def api_search():
     if not meaning or (mode in ("text", "hybrid", "graph") and not text_query):
         raise BadInput("Add at least one product word, for example: coat under 50 dollars.")
 
-    event, vector = None, None
+    orders = has_orders(user) if mode == "auto" and user is not None else None
+    candidates, event, vector, decision, decided_by = [], None, None, None, "Rules"
     if found or mode != "text":
         step = time.perf_counter()
         facts = known.get()
@@ -168,8 +170,22 @@ def api_search():
         about = (found or {}).get("occasion") or knowledge.without_types(facts, meaning)
         vector, about_vector = embedder.embed([meaning, about])
         if found or mode == "event":
-            event = knowledge.match(facts, about_vector)
+            candidates = knowledge.closest(facts, about_vector)
+            event = knowledge.match(candidates)
         timing.append({"title": "Find the event and product type", "ms": elapsed(step), "where": "app"})
+        decider = body.get("decider", "unsure")
+        if mode in ("auto", "event") and event_question(decider, candidates):
+            step = time.perf_counter()
+            try:
+                decision = decide.ask(meaning, candidates, bool(orders))
+                if decision.event_probability >= decide.MIN_PROBABILITY:
+                    event = facts.events.get(decision.event_id)
+                    decided_by = f"Gemini, {decision.event_probability:.0%} sure"
+                else:
+                    decided_by = "Rules, because Gemini was not sure"
+            except decide.DecisionError as e:
+                decided_by = f"Rules. {e}"
+            timing.append({"title": "Ask the decision model", "ms": elapsed(step), "where": "gemini"})
     if mode == "event" and not event:
         names = [e.name for e in known.get().events.values()][:10]
         raise BadInput(f"No event found in your question. Examples: {', '.join(names)}." if names
@@ -177,8 +193,8 @@ def api_search():
     reason = None
     if mode == "auto":
         step = time.perf_counter()
-        orders = None if user is None else has_orders(user)
-        mode, reason = search.choose(event and event.name, bool(filters["categories"]), orders, weight)
+        mode, reason = search.choose(event and event.name, bool(filters["categories"]), orders, weight,
+                                     decision and decision.personal)
         timing.append({"title": "Decide if the graph is needed", "ms": elapsed(step), "where": "app"})
         if mode != "event" and not text_query:
             raise BadInput("Add at least one product word, for example: coat under 50 dollars.")
@@ -205,8 +221,15 @@ def api_search():
         result["rows"] = group(result["rows"], needs, 4 if filters["department"] else 2)
     understood = {"reader": claude.MODELS.get(reader, "Rules") if found else None, "note": note,
                   "meaning": meaning, "words": text_query.split(" OR ") if mode not in ("vector", "event") else [],
-                  "filters": filters, "mode": search.MODES[mode], "reason": reason, "event": used_event}
+                  "filters": filters, "mode": search.MODES[mode], "reason": reason, "event": used_event,
+                  "decided_by": decided_by if reason else None}
     return finish(result | {"understood": understood}, start, timing)
+
+
+def event_question(decider, candidates):
+    """decider: rules, unsure (ask Gemini only for unclear questions) or always."""
+    return (decide.available() and bool(candidates) and decider != "rules"
+            and (decider == "always" or decide.unsure(candidates)))
 
 
 def group(rows, needs, size):

@@ -7,3 +7,4 @@ setup_github_deploy.sh
 test_*.py
 load_*.py
 data
+compare_deciders.py

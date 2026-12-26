@@ -39,13 +39,21 @@ def load(db):
                     {t["Word"]: t["CategoryNames"] for t in types})
 
 
-def match(snapshot, vector):
-    """The event with the closest phrase, or None if no phrase is close enough."""
+def closest(snapshot, vector, size=8):
+    """The events with the closest phrases, as (event, similarity), best first."""
     if snapshot.phrase_vectors is None:
-        return None
-    scores = snapshot.phrase_vectors @ vector
-    best = int(scores.argmax())
-    return snapshot.events[snapshot.phrase_events[best]] if scores[best] >= MIN_SIMILARITY else None
+        return []
+    scores, best = snapshot.phrase_vectors @ vector, {}
+    for i in np.argsort(-scores):
+        best.setdefault(snapshot.phrase_events[i], float(scores[i]))
+        if len(best) == size:
+            break
+    return [(snapshot.events[e], score) for e, score in best.items()]
+
+
+def match(candidates):
+    """The closest event, or None if it is not close enough."""
+    return candidates[0][0] if candidates and candidates[0][1] >= MIN_SIMILARITY else None
 
 
 def categories(snapshot, words):

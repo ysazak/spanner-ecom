@@ -123,6 +123,7 @@ pre { margin: 0; padding: 14px; overflow-x: auto; font: 13px/1.5 ui-monospace, m
       <label><input type="checkbox" id="in_stock" checked>In stock only</label>
       <label data-for="auto vector hybrid graph event"><input type="checkbox" id="exact">Exact vector search (no index)</label>
       <label>Read filters from my question with <select id="reader"><option value="rules">Built-in rules (free)</option><option value="off">Nothing</option></select></label>
+      <label data-for="auto event">Decide with <select id="decider"><option value="unsure">Rules, Gemini if unsure</option><option value="always">Always Gemini</option><option value="rules">Rules only</option></select></label>
       <span id="claudeOff" hidden>To use Claude, set ANTHROPIC_API_KEY and restart.</span>
     </div>
   </form>
@@ -200,7 +201,7 @@ const mode = () => document.querySelector("[name=mode]:checked").value;
 function syncOptions() {
   document.querySelectorAll("[data-for]").forEach(l => {
     const on = l.dataset.for.split(" ").includes(mode());
-    l.classList.toggle("off", !on); l.querySelector("input").disabled = !on;
+    l.classList.toggle("off", !on); l.querySelector("input, select").disabled = !on;
   });
   $("weightOut").textContent = $("weight").value;
 }
@@ -258,7 +259,7 @@ function show(data, title, related) {
     const f = u.filters, range = f.min_price != null && f.max_price != null ? `$${f.min_price} to $${f.max_price}` : f.max_price != null ? `up to $${f.max_price}` : f.min_price != null ? `from $${f.min_price}` : "any price";
     $("understood").append("Searched for ", el("b", "", u.meaning), ". Filters: ", el("b", "", [f.department || "any department", f.categories.length && f.categories.join(" or "), range, f.in_stock && "in stock"].filter(Boolean).join(", ")), ".", u.reader ? ` Read by: ${u.reader}.` : "");
     if (u.event) $("understood").append(" Event: ", el("b", "", u.event), ".");
-    if (u.reason) $("understood").append(el("span", "auto", `Auto chose ${u.mode}. ${u.reason}`));
+    if (u.reason) $("understood").append(el("span", "auto", `Auto chose ${u.mode}. ${u.reason} Decided by: ${u.decided_by}.`.replace("..", ".")));
     if (u.note) $("understood").append(el("span", "err", u.note));
   }
   const q = data.stats, ms = v => String(v).replace("msecs", "ms").replace("secs", "s");
@@ -271,7 +272,7 @@ function show(data, title, related) {
 }
 const time = v => (Math.abs(v) >= 10 ? Math.round(v) : v.toFixed(1)) + " ms";
 function timingRows() {
-  const where = { app: "App", network: "Network", spanner: "Spanner" }; let at = 0;
+  const where = { app: "App", network: "Network", spanner: "Spanner", gemini: "Gemini" }; let at = 0;
   const all = current.timing.reduce((a, t) => a + t.ms, 0) || 1;
   $("timing").replaceChildren(...current.timing.map(t => {
     const tr = el("tr"), cell = el("td"), track = el("div", "track"), bar = el("i", t.key ? "k-" + t.key : "");
@@ -313,7 +314,7 @@ async function load(work, done) {
 }
 function run() {
   load(() => post("/api/search", { q: $("q").value, mode: mode(), user: $("user").value, weight: $("weight").value, department: $("department").value,
-    max_price: $("max_price").value, in_stock: $("in_stock").checked, exact: $("exact").checked, reader: $("reader").value, details: true }),
+    max_price: $("max_price").value, in_stock: $("in_stock").checked, exact: $("exact").checked, reader: $("reader").value, decider: $("decider").value, details: true }),
     d => { lastSearch = [d, `Results: ${d.understood.mode}`]; show(...lastSearch); });
 }
 function alsoOrdered(r) { load(() => post("/api/also-ordered", { product: r.ProductId, details: true }), d => show(d, `Also ordered with: ${r.Name}`, true)); }
@@ -333,6 +334,7 @@ $("explain").onclick = async () => {
   $("explain").disabled = false;
 };
 fetch("/api/config").then(r => r.json()).then(c => {
+  if (!c.gemini) { $("decider").value = "rules"; $("decider").parentElement.hidden = true; }
   claudeModel = c.models[0][0];
   if (c.claude) for (const [id, name] of c.models) $("reader").append(new Option("Claude " + name, id));
   else { $("claudeOff").hidden = false; $("explain").hidden = true; }

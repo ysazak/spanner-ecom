@@ -6,8 +6,11 @@ SPANNER_API=http://localhost:9020/v1/ python -m unittest
 import json
 import os
 import re
+import threading
+import time
 import unittest
 from concurrent.futures import ThreadPoolExecutor
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 LOCAL = os.environ.get("SPANNER_API", "").startswith(("http://localhost", "http://127.0.0.1"))
@@ -19,11 +22,41 @@ NAMES = {"Outerwear & Coats": ["Waterproof ski jacket", "Red wool winter coat", 
          "Jeans": ["Skinny jeans"], "Dresses": ["Summer dress", "Formal wedding dress"]}
 
 
+class FakeGemini(BaseHTTPRequestHandler):
+    """Answers like the Decisions API. The tests set the answer."""
+    calls, choice, probability, personal, status, delay = [], "none", 0.9, 0.9, 200, 0
+
+    def do_POST(self):
+        body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        FakeGemini.calls.append(body)
+        time.sleep(FakeGemini.delay)
+        answers = {"event": {"type": "choice", "choice": self.choice, "confidence": self.probability,
+                             "probabilities": {self.choice: self.probability}}}
+        if "personal" in body["questions"]:
+            answers["personal"] = {"type": "noul", "noul": self.personal, "confidence": self.personal}
+        try:
+            self.send_response(self.status)
+            self.end_headers()
+            self.wfile.write(json.dumps({"answers": answers}).encode())
+        except BrokenPipeError:
+            pass
+
+    def log_message(self, *_):
+        pass
+
+    @classmethod
+    def start(cls):
+        server = ThreadingHTTPServer(("127.0.0.1", 0), cls)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        return server.server_port
+
+
 @unittest.skipUnless(LOCAL, "Set SPANNER_API to a local emulator")
 class SpannerTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         os.environ.update(SPANNER_PROJECT="test", SPANNER_INSTANCE="test", SPANNER_ACCESS_TOKEN="emulator",
+                          DECISION_API=f"http://127.0.0.1:{FakeGemini.start()}/decisions",
                           SPANNER_DATABASE=f"t{os.getpid()}")
         import app
         import load_knowledge
@@ -71,6 +104,57 @@ class SpannerTest(unittest.TestCase):
         cls.changed = load_popularity.refresh(app.db), load_popularity.refresh(app.db)
         cls.http = app.app.test_client()
 
+    def setUp(self):
+        vars_ = dict(choice="none", probability=0.9, personal=0.9, status=200, delay=0)
+        for k, v in vars_.items():
+            setattr(FakeGemini, k, v)
+        FakeGemini.calls.clear()
+        self.app.decide._answers._items.clear()
+        self.app.decide._state.update(failures=0, until=0)
+
+    def test_gemini_only_when_unsure(self):
+        self.search("ski trip")
+        self.assertEqual(len(FakeGemini.calls), 0)
+        FakeGemini.choice = "gym"
+        for _ in range(2):  # The second answer comes from the cache.
+            d = self.search("clothes for spinning lessons", decider="always")["understood"]
+            self.assertEqual((d["mode"], d["event"]), ("Shop by event", "Gym workout"))
+            self.assertIn("Gemini, 90% sure", d["decided_by"])
+        self.assertEqual(len(FakeGemini.calls), 1)
+        body = FakeGemini.calls[0]
+        self.assertEqual(body["model"], "gemini-decision-2")
+        self.assertLessEqual(len(body["questions"]["event"]["criteria"]), 9)
+
+    def test_gemini_can_correct_the_rules(self):
+        self.assertEqual(self.search("ski trip", decider="always")["understood"]["mode"], "Hybrid")
+        self.app.decide._answers._items.clear()
+        FakeGemini.probability = 0.5  # Not sure enough.
+        self.assertEqual(self.search("ski trip", decider="always")["understood"]["mode"], "Shop by event")
+
+    def test_gemini_decides_about_the_graph(self):
+        FakeGemini.personal = 0.05
+        self.assertEqual(self.search("skinny jeans", user=1, decider="always")["understood"]["mode"], "Hybrid")
+        self.assertNotIn("personal", self._questions("red coat", user=3))  # No orders, so not asked.
+
+    def _questions(self, q, **options):
+        FakeGemini.calls.clear()
+        self.search(q, decider="always", **options)
+        return FakeGemini.calls[0]["questions"]
+
+    def test_gemini_failures_do_not_stop_the_search(self):
+        for change in ({"status": 429}, {"delay": 1.5}):
+            for k, v in change.items():
+                setattr(FakeGemini, k, v)
+            with self.assertLogs(level="WARNING"):
+                d = self.search("ski trip", decider="always")["understood"]
+            self.assertEqual(d["mode"], "Shop by event")
+            self.assertTrue(d["decided_by"].startswith("Rules"))
+        with self.assertLogs(level="WARNING"):
+            self.search("beach holiday", decider="always")
+        FakeGemini.calls.clear()  # After 3 failures the app stops asking for a while.
+        self.search("yoga class", decider="always")
+        self.assertEqual(FakeGemini.calls, [])
+
     def search(self, q, mode="auto", **options):
         r = self.http.post("/api/search", json={"q": q, "mode": mode, "reader": "rules", "details": True, **options})
         self.assertEqual(r.status_code, 200, r.get_json())
@@ -92,6 +176,7 @@ class SpannerTest(unittest.TestCase):
                     self.assertEqual(r["Price"], "20", mode)
 
     def test_event_groups(self):
+        FakeGemini.choice = "ski"
         d = self.search("what do I need for a ski trip, women under 50 dollars")
         self.assertEqual((d["understood"]["mode"], d["understood"]["event"]), ("Shop by event", "Ski trip"))
         self.assertEqual(list(dict.fromkeys(r["Need"] for r in d["rows"])),
@@ -102,6 +187,7 @@ class SpannerTest(unittest.TestCase):
         self.assertNotIn(self.jacket, [r["ProductId"] for r in owned])
 
     def test_event_and_product_type_together(self):
+        FakeGemini.choice = "ski"
         d = self.search("women's jacket for skiing")
         self.assertEqual((d["understood"]["mode"], d["understood"]["event"]), ("Hybrid", "Ski trip"))
         self.assertEqual(d["rows"][0]["Name"], "Waterproof ski jacket")
