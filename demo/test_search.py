@@ -21,6 +21,22 @@ class SearchTest(unittest.TestCase):
         self.assertEqual(choose(None, True, True, 1, 0.1)[0], "hybrid")
         self.assertEqual(choose(None, True, True, 1, 0.9)[0], "graph")
 
+    def test_only_small_categories_are_read_directly(self):
+        needs = [("Women > Swim", [0.0]), ("Women > Shorts", [0.0])]
+        self.assertEqual(build_event(needs, {}, small={"Women > Swim"})[0].count("FORCE_INDEX"), 1)
+        self.assertEqual(build_event(needs, {})[0].count("FORCE_INDEX"), 2)
+        self.assertEqual(build_event(needs, {}, exact=True)[0].count("FORCE_INDEX"), 0)
+
+    def test_cache_loads_only_missing_keys(self):
+        cache, asked = TTLCache(60, 10), []
+
+        def load(keys):
+            asked.append(keys)
+            return {k: k == "a" for k in keys}
+        self.assertEqual(cache.get_many(["a", "b", "a"], load), {"a": True, "b": False})
+        self.assertEqual(cache.get_many(["b", "c"], load), {"b": False, "c": False})
+        self.assertEqual(asked, [["a", "b"], ["c"]])
+
     def test_plan_counts_a_shared_step_once(self):
         scan = {"displayName": "Scan", "kind": "RELATIONAL", "metadata": {"scan_target": "Products"},
                 "executionStats": {"rows": {"total": "5"}, "latency": {"total": "2", "unit": "msecs"}}}

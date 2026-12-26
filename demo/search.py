@@ -130,10 +130,20 @@ ORDER BY Score DESC, p.ProductId
 LIMIT {RESULTS}""", params, types
 
 
-def build_event(needs, filters, user_id=None, exact=False):
+# Up to this many products, reading a category directly is as fast as the vector index, and it
+# misses nothing. Measured on Spanner: 826 products 21 ms (index 25), 2,363 products 54 ms (index 36).
+SMALL_CATEGORY = 1000
+# Reads at most SMALL_CATEGORY + 1 index rows per category, however large the category is.
+SMALL_CATEGORIES = f"""SELECT c AS CategoryId, (SELECT COUNT(*) FROM (
+    SELECT 1 FROM Products WHERE CategoryId = c LIMIT {SMALL_CATEGORY + 1})) <= {SMALL_CATEGORY} AS Small
+FROM UNNEST(@categories) AS c"""
+
+
+def build_event(needs, filters, user_id=None, exact=False, small=()):
     """One small vector search per need, so the time does not grow with the size of a category.
 
     needs: list of (category, vector). The result has the position of the need in this list.
+    small: categories to read directly, without the vector index.
     """
     params, types, branches = {"user": None if user_id is None else str(user_id)}, {"user": {"code": "INT64"}}, []
     where = _filters({**filters, "department": None, "categories": None}, params, types)
@@ -141,7 +151,7 @@ def build_event(needs, filters, user_id=None, exact=False):
         params |= {f"category{i}": category, f"vector{i}": vector}
         types |= {f"category{i}": {"code": "STRING"},
                   f"vector{i}": {"code": "ARRAY", "arrayElementType": {"code": "FLOAT32"}}}
-        table, order = _nearest(f"@vector{i}", exact)
+        table, order = _nearest(f"@vector{i}", exact or category in small)
         branches.append(f"""  SELECT {i} AS NeedIndex, ProductId, Pos
   FROM UNNEST(ARRAY(
       SELECT ProductId FROM {table}
