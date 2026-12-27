@@ -1,6 +1,6 @@
-"""Google AI Commerce Search (Retail API). An alternative to Spanner for the searches without a graph.
+"""Google AI Commerce Search (Retail API). An alternative to Spanner for finding products.
 
-It returns product IDs in Google's order. The app reads the names and prices from Spanner.
+It returns product IDs in its own order. Spanner adds names and prices, and does the graph part.
 """
 import json
 import os
@@ -8,18 +8,23 @@ import random
 import re
 import time
 import uuid
+from concurrent.futures import ThreadPoolExecutor
 
 import requests
 
 import google_login
+from cache import TTLCache
 
 CONFIG = os.environ.get("COMMERCE_SERVING_CONFIG") or (
     "projects/{}/locations/global/catalogs/default_catalog/servingConfigs/default_search".format(
         os.environ.get("SPANNER_PROJECT", "project-573dc2c3-5486-4226-928")))  # Or: off.
 API = os.environ.get("COMMERCE_API", "https://retail.googleapis.com/v2/")
-MODES = ("text", "vector", "hybrid")
 GENDERS = {"Women": "female", "Men": "male"}
 RESULTS, TIMEOUT = 20, 5
+FEW = 4  # With fewer products than this, a need is also searched by its short name.
+_pool = ThreadPoolExecutor(32)
+# The products for a need are the same for every shopper. This saves searches, which cost money.
+_needs = TTLCache(seconds=600, size=20000)
 _http = requests.Session()
 _http.mount("https://", requests.adapters.HTTPAdapter(pool_maxsize=64))
 
@@ -41,9 +46,10 @@ def available():
     return CONFIG != "off"
 
 
-def build(mode, question, filters, visitor=None):
-    """The search request. Google finds the product type itself, so categories are not sent."""
-    parts = []
+def build(mode, question, filters, visitor=None, size=RESULTS, category=None):
+    """The search request. AI Commerce Search finds the product type itself, so only the needs of
+    an event send a category."""
+    parts = [f"categories: ANY({json.dumps(category)})"] if category else []
     if filters.get("department") in GENDERS:
         parts.append(f"genders: ANY({json.dumps(GENDERS[filters['department']])})")
     low, high = filters.get("min_price"), filters.get("max_price")
@@ -55,7 +61,7 @@ def build(mode, question, filters, visitor=None):
         visitor = uuid.uuid4().hex
     # There is no text-only or vector-only search. Expansion also finds related products.
     expansion = {"condition": "DISABLED"} if mode == "text" else {"condition": "AUTO", "pinUnexpandedResults": True}
-    return {"query": question, "filter": " AND ".join(parts), "pageSize": RESULTS,
+    return {"query": question, "filter": " AND ".join(parts), "pageSize": size,
             "visitorId": visitor, "queryExpansionSpec": expansion}
 
 
@@ -83,3 +89,24 @@ def ask(body):
     return {"ids": [x["id"] for x in d.get("results", []) if x["id"].isdigit()],
             "total": int(d.get("totalSize") or 0), "corrected": d.get("correctedQuery"),
             "expanded": bool(d.get("queryExpansionInfo", {}).get("expandedQuery"))}
+
+
+def ask_needs(needs, filters, visitor=None, size=12):
+    """One search per need of an event, at the same time. Returns (requests, answers)."""
+    filters = {**filters, "department": None}  # The category has the department.
+
+    def one(need):
+        # "Women's warm socks" -> "warm socks"
+        text = re.sub(r"^(Women|Men)'s ", "", need.text)
+        first = build("event", text, filters, visitor, size, need.category)
+
+        def load():
+            answer = ask(first)
+            if len(answer["ids"]) < FEW:
+                more = ask(first | {"query": need.title})
+                ids = list(dict.fromkeys(answer["ids"] + more["ids"]))[:size]
+                answer = answer | {"ids": ids, "total": max(answer["total"], more["total"], len(ids))}
+            return answer
+        return first, _needs.get((text, need.title, first["filter"], size), load)
+    results = list(_pool.map(one, needs))
+    return [r for r, _ in results], [a for _, a in results]
