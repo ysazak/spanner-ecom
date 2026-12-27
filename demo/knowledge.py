@@ -71,6 +71,7 @@ class Knowledge:
     def __init__(self, db):
         self._db, self._lock = db, threading.Lock()
         self._snapshot, self._next = EMPTY, 0
+        self.error = None  # Why the last read failed, to show it on the page.
 
     def get(self):
         # One request reads the data again. The others go on with the old data, except at the start.
@@ -78,8 +79,9 @@ class Knowledge:
             try:
                 if time.monotonic() >= self._next:
                     self._snapshot, wait = load(self._db), REFRESH_SECONDS
-                    self._next = time.monotonic() + wait
-            except Exception:  # Search must still work without events.
+                    self._next, self.error = time.monotonic() + wait, None
+            except Exception as e:  # Search must still work without events.
+                self.error = e
                 logging.exception("Could not read events and product words")
                 self._next = time.monotonic() + RETRY_SECONDS
             finally:

@@ -250,6 +250,18 @@ class SpannerTest(unittest.TestCase):
         self.assertNotIn(self.jacket, [r["ProductId"] for r in owned])
         self.assertEqual(len(FakeCommerce.calls), 5)  # The answers were remembered.
 
+    def test_event_search_shows_why_events_are_missing(self):
+        from unittest.mock import patch
+        import knowledge
+        import spanner
+        for error, text in ((spanner.SpannerError(403, "no access"), "no access"), (ValueError("no login"), "no login")):
+            known = knowledge.Knowledge(self.app.db)
+            with patch.object(self.app, "known", known), patch.object(knowledge, "load", side_effect=error):
+                with self.assertLogs(level="ERROR"):
+                    r = self.http.post("/api/search", json={"q": "ski trip", "mode": "event", "reader": "rules"})
+                self.assertEqual(r.status_code, 502)
+                self.assertIn(text, r.get_json()["error"])
+
     def test_commerce_need_with_few_products(self):
         FakeCommerce.ids = ["1"]
         self.search("ski trip for women", "event", engine="commerce")

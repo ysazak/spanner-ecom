@@ -206,6 +206,9 @@ def api_search():
             timing.append({"title": "Ask the decision model", "ms": elapsed(step), "where": "gemini"})
     if mode == "event" and not event:
         names = [e.name for e in known.get().events.values()][:10]
+        if not names and known.error:
+            raise known.error if isinstance(known.error, SpannerError) else SpannerError(
+                500, f"The events could not be read. {type(known.error).__name__}: {known.error}")
         raise BadInput(f"No event found in your question. Examples: {', '.join(names)}." if names
                        else "No events are loaded. Run load_knowledge.py.")
     reason = None
