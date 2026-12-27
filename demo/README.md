@@ -17,6 +17,14 @@ If a question has an event and a product type ("jacket for skiing"), the app sea
 
 "Also ordered" under a result runs a pure graph query.
 
+## Architecture
+
+![A question goes from the search page through four steps in the app: read the question, find the event, choose the mode, search and rank. Spanner runs the search and the graph. Claude, Gemini and AI Commerce Search are used only in some cases.](architecture.svg)
+
+- Green lines: every search. Grey lines: only in some cases. Dashed lines: loading data, not during a search.
+- Every search ends in Spanner, even with AI Commerce Search: Spanner does the graph part and adds names and prices.
+- Not shown: the app also reads the events and checks for past orders in Spanner before the search.
+
 ## Run in Google Cloud Shell
 
 You are already signed in to Google there.
